@@ -560,8 +560,8 @@ window.renderEtfPart2 = function renderEtfPart2() {
      它同时也躺在 support 里。此前用 cats.indexOf(date) < 0 去重 —— 结果是该日永远只画成
      红/蓝柱，黄柱被吞掉，用户就「看不到那一天」。现在改为命中即改色，且整体按日期排序。 */
   function buildSeries(metric, extraBars, yName) {
-    /* 成交额=蓝、净流入=红 —— 与页面其余部分统一：上方量能类图主色为蓝，
-       下方资金/净流入类图主题多为红（红=净申购、绿=净赎回）。 */
+    /* 成交额=蓝、净流入=红/绿 —— 与页面其余部分统一：上方量能类图主色为蓝，
+       下方资金/净流入类图主题多为红绿（红=净申购、绿=净赎回）。 */
     var barColor = metric === "netflow" ? "#d93630" : "#4c7bf3";
     var hl = {}, order = [];
     (extraBars || []).forEach(function (r) {
@@ -571,8 +571,16 @@ window.renderEtfPart2 = function renderEtfPart2() {
     support.forEach(function (s) {
       seen[s.date] = 1;
       var isHl = Object.prototype.hasOwnProperty.call(hl, s.date);
-      rows.push({ date: s.date, value: isHl ? hl[s.date] : s[metric],
-                  color: isHl ? "#f0b429" : barColor });
+      var val = isHl ? hl[s.date] : s[metric];
+      var color;
+      if (isHl) {
+        color = "#f0b429";
+      } else if (metric === "netflow") {
+        color = (val != null && val < 0) ? "#0aa06e" : "#d93630";
+      } else {
+        color = barColor;
+      }
+      rows.push({ date: s.date, value: val, color: color });
     });
     order.forEach(function (d) {                  // support 里没有的近期日，追加
       if (!seen[d]) { seen[d] = 1; rows.push({ date: d, value: hl[d], color: "#f0b429" }); }
@@ -644,8 +652,8 @@ window.renderEtfPart2 = function renderEtfPart2() {
       tooltip: { trigger: "axis", formatter: function (ps) {
         var x = ps[0];
         var tag = (extraBars || []).some(function (r) { return r.date === x.axisValue; }) ? "（近期）" : "";
-        var v = (pendDate && x.axisValue === pendDate) ? "待公布"
-              : (x.value == null ? "--" : fmt(x.value, 1) + " 亿");
+        var valStr = x.value == null ? "--" : ((metric === "netflow" && x.value > 0 ? "+" : "") + fmt(x.value, 1) + " 亿");
+        var v = (pendDate && x.axisValue === pendDate) ? "待公布" : valStr;
         return [x.axisValue + tag, yName + "：" + v].join("<br/>");
       } },
       xAxis: { type: "category", data: data.cats, axisLabel: { hideOverlap: true, rotate: 40 } },
@@ -711,7 +719,7 @@ window.renderEtfPart2 = function renderEtfPart2() {
     return "日度成交额：" + supportN + "（蓝） + 最近" + TRAIL_AMT + "个交易日（黄）· 时间序";
   }
   function nfTitle() {
-    return "日度净流入：" + supportN + "（红） + 最近" + TRAIL_AMT + "个交易日（黄）· 时间序";
+    return "日度净流入：" + supportN + "（红正绿负） + 最近" + TRAIL_AMT + "个交易日（黄）· 时间序";
   }
 
   /* 首屏先按 dailyData 画（历史口径），拿到实时行情日期后再由 refreshToday() 重画，
