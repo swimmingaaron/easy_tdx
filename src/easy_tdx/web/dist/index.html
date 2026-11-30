@@ -2049,17 +2049,17 @@
 
             <!-- 右侧：后台刷新红开关 + 全局操作与状态指示 -->
             <div class="flex items-center space-x-1.5 sm:space-x-2 shrink-0">
-                <!-- 后台自动刷新 红开关 (默认开启，点击可切换为后台休眠) -->
+                <!-- 后台自动刷新 红开关 (交易时间内默认开启，其他时间关闭) -->
                 <button onclick="toggleBgAutoRefresh()" id="btn-toggle-bg-refresh"
-                    class="flex items-center space-x-1.5 px-2.5 py-1.5 rounded-lg bg-rose-950/80 hover:bg-rose-900/90 text-rose-300 border border-rose-700/80 transition cursor-pointer text-xs shadow-sm font-medium"
-                    title="后台自动刷新红开关 (默认开启：最小化或切到后台时持续自动刷新；点击可切换为后台自动休眠以节省CPU)">
+                    class="flex items-center space-x-1.5 px-2.5 py-1.5 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-slate-400 border border-slate-700 transition cursor-pointer text-xs shadow-sm font-medium"
+                    title="后台自动刷新红开关 (交易时间内默认开启，其他时间关闭；点击可手动切换)">
                     <span class="relative flex h-2 w-2">
-                        <span id="bg-refresh-pulse-dot"
+                        <span id="bg-refresh-pulse-dot" style="display:none;"
                             class="animate-ping absolute inline-flex h-full w-full rounded-full bg-rose-400 opacity-75"></span>
                         <span id="bg-refresh-static-dot"
-                            class="relative inline-flex rounded-full h-2 w-2 bg-rose-500"></span>
+                            class="relative inline-flex rounded-full h-2 w-2 bg-slate-500"></span>
                     </span>
-                    <span id="bg-refresh-switch-text" class="hidden sm:inline font-mono font-bold">后台刷新: 开</span>
+                    <span id="bg-refresh-switch-text" class="hidden sm:inline font-mono font-bold">后台刷新: 关</span>
                 </button>
 
                 <button onclick="toggleTheme()" id="theme-toggle-btn"
@@ -19264,63 +19264,6 @@
         let _statusClockTimer = null;
         let _isMasterPolling = false;
 
-        // 宏开关/红开关：控制后台自动刷新（当最小化浏览器或切到其他软件时是否保持刷新，默认开启）
-        let _bgAutoRefresh = true;
-        try {
-            const _storedBgSetting = localStorage.getItem('easy_tdx_bg_auto_refresh');
-            if (_storedBgSetting !== null) {
-                _bgAutoRefresh = _storedBgSetting === 'true';
-            }
-        } catch (e) { }
-        window._bgAutoRefresh = _bgAutoRefresh;
-
-        function toggleBgAutoRefresh(forceVal = null) {
-            if (forceVal !== null) {
-                _bgAutoRefresh = !!forceVal;
-            } else {
-                _bgAutoRefresh = !_bgAutoRefresh;
-            }
-            window._bgAutoRefresh = _bgAutoRefresh;
-            try {
-                localStorage.setItem('easy_tdx_bg_auto_refresh', String(_bgAutoRefresh));
-            } catch (e) { }
-            updateBgRefreshSwitchUI();
-            if (_bgAutoRefresh && isTradeSession()) {
-                tickMasterBackgroundOnce();
-            }
-        }
-        window.toggleBgAutoRefresh = toggleBgAutoRefresh;
-
-        function updateBgRefreshSwitchUI() {
-            const btn = document.getElementById('btn-toggle-bg-refresh');
-            const textEl = document.getElementById('bg-refresh-switch-text');
-            const pulseDot = document.getElementById('bg-refresh-pulse-dot');
-            const staticDot = document.getElementById('bg-refresh-static-dot');
-            if (!btn) return;
-
-            if (_bgAutoRefresh) {
-                btn.className = 'flex items-center space-x-1.5 px-2.5 py-1.5 rounded-lg bg-rose-950/80 hover:bg-rose-900/90 text-rose-300 border border-rose-700/80 transition cursor-pointer text-xs shadow-sm font-medium';
-                btn.title = '后台自动刷新红开关 (当前状态：已开启 · 最小化或切到后台时持续自动刷新；点击可切换为后台自动休眠以节省CPU)';
-                if (textEl) textEl.innerText = '后台刷新: 开';
-                if (pulseDot) pulseDot.style.display = 'inline-flex';
-                if (staticDot) staticDot.className = 'relative inline-flex rounded-full h-2 w-2 bg-rose-500';
-            } else {
-                btn.className = 'flex items-center space-x-1.5 px-2.5 py-1.5 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-slate-400 border border-slate-700 transition cursor-pointer text-xs shadow-sm font-medium';
-                btn.title = '后台自动刷新红开关 (当前状态：已关闭 · 最小化或切到后台时自动冻结休眠以节省CPU；点击可开启后台刷新)';
-                if (textEl) textEl.innerText = '后台刷新: 关';
-                if (pulseDot) pulseDot.style.display = 'none';
-                if (staticDot) staticDot.className = 'relative inline-flex rounded-full h-2 w-2 bg-slate-500';
-            }
-        }
-        window.updateBgRefreshSwitchUI = updateBgRefreshSwitchUI;
-
-        document.addEventListener('visibilitychange', () => {
-            if (!document.hidden && isTradeSession()) {
-                // 当从后台切回前台时，若处于交易时段，立即触发一次巡检与数据同步
-                tickMasterBackgroundOnce();
-            }
-        });
-
         function isTradeSession() {
             const now = new Date();
             // Convert to Beijing Time (UTC+8)
@@ -19339,8 +19282,92 @@
             return morning || afternoon;
         }
 
+        // 宏开关/红开关：控制后台自动刷新（交易时间内默认开启，其他时间关闭）
+        function getInitialBgAutoRefresh() {
+            const inSession = isTradeSession();
+            try {
+                // 清理旧版全局 localStorage，确保以当前交易时段为准
+                localStorage.removeItem('easy_tdx_bg_auto_refresh');
+                const sessionKey = inSession ? 'trade' : 'non_trade';
+                const storedSession = sessionStorage.getItem('easy_tdx_bg_override_session');
+                const storedVal = sessionStorage.getItem('easy_tdx_bg_override_val');
+                if (storedSession === sessionKey && storedVal !== null) {
+                    return storedVal === 'true';
+                }
+            } catch (e) { }
+            return inSession; // 交易时间内默认开启，其他时间默认关闭
+        }
+
+        let _bgAutoRefresh = getInitialBgAutoRefresh();
+        let _lastTradeSessionState = isTradeSession();
+        let _bgUserOverridden = false;
+        window._bgAutoRefresh = _bgAutoRefresh;
+
+        function toggleBgAutoRefresh(forceVal = null) {
+            if (forceVal !== null) {
+                _bgAutoRefresh = !!forceVal;
+            } else {
+                _bgAutoRefresh = !_bgAutoRefresh;
+            }
+            window._bgAutoRefresh = _bgAutoRefresh;
+            _bgUserOverridden = true;
+            try {
+                const sessionKey = isTradeSession() ? 'trade' : 'non_trade';
+                sessionStorage.setItem('easy_tdx_bg_override_session', sessionKey);
+                sessionStorage.setItem('easy_tdx_bg_override_val', String(_bgAutoRefresh));
+            } catch (e) { }
+            updateBgRefreshSwitchUI();
+            if (_bgAutoRefresh && isTradeSession()) {
+                tickMasterBackgroundOnce();
+            }
+        }
+        window.toggleBgAutoRefresh = toggleBgAutoRefresh;
+
+        function updateBgRefreshSwitchUI() {
+            const btn = document.getElementById('btn-toggle-bg-refresh');
+            const textEl = document.getElementById('bg-refresh-switch-text');
+            const pulseDot = document.getElementById('bg-refresh-pulse-dot');
+            const staticDot = document.getElementById('bg-refresh-static-dot');
+            if (!btn) return;
+
+            if (_bgAutoRefresh) {
+                btn.className = 'flex items-center space-x-1.5 px-2.5 py-1.5 rounded-lg bg-rose-950/80 hover:bg-rose-900/90 text-rose-300 border border-rose-700/80 transition cursor-pointer text-xs shadow-sm font-medium';
+                btn.title = '后台自动刷新红开关 (当前状态：已开启 · 交易时间内默认开启，切后台或最小化时持续刷新；点击可切换为后台自动休眠以节省CPU)';
+                if (textEl) textEl.innerText = '后台刷新: 开';
+                if (pulseDot) pulseDot.style.display = 'inline-flex';
+                if (staticDot) staticDot.className = 'relative inline-flex rounded-full h-2 w-2 bg-rose-500';
+            } else {
+                btn.className = 'flex items-center space-x-1.5 px-2.5 py-1.5 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-slate-400 border border-slate-700 transition cursor-pointer text-xs shadow-sm font-medium';
+                btn.title = '后台自动刷新红开关 (当前状态：已关闭 · 非交易时段默认关闭，切后台或最小化时自动休眠；点击可手动开启后台刷新)';
+                if (textEl) textEl.innerText = '后台刷新: 关';
+                if (pulseDot) pulseDot.style.display = 'none';
+                if (staticDot) staticDot.className = 'relative inline-flex rounded-full h-2 w-2 bg-slate-500';
+            }
+        }
+        window.updateBgRefreshSwitchUI = updateBgRefreshSwitchUI;
+
+        document.addEventListener('visibilitychange', () => {
+            if (!document.hidden && isTradeSession()) {
+                // 当从后台切回前台时，若处于交易时段，立即触发一次巡检与数据同步
+                tickMasterBackgroundOnce();
+            }
+        });
+
         function updateTradingStatusUI() {
             const inSession = isTradeSession();
+
+            // 交易时段状态流转监控：进入交易时段自动开启，退出交易时段自动关闭（时段变更重置手动覆盖）
+            if (_lastTradeSessionState !== inSession) {
+                _lastTradeSessionState = inSession;
+                _bgUserOverridden = false;
+                try {
+                    sessionStorage.removeItem('easy_tdx_bg_override_session');
+                    sessionStorage.removeItem('easy_tdx_bg_override_val');
+                } catch (e) { }
+                _bgAutoRefresh = inSession; // 交易时间内默认开启，其他时间默认关闭
+                window._bgAutoRefresh = _bgAutoRefresh;
+                updateBgRefreshSwitchUI();
+            }
             const badgeEl = document.getElementById('dashboard-status-badge');
             const pulseDot = document.getElementById('dashboard-pulse-dot');
             const staticDot = document.getElementById('dashboard-static-dot');
