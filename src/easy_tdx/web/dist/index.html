@@ -24415,14 +24415,14 @@
                 });
         };
 
-        window.renderTsChanlunDiagnosis = function(pane, cleanCode, sName, data) {
+window.renderTsChanlunDiagnosis = function(pane, cleanCode, sName, data) {
             const summary = data.summary || {};
             const levels = data.levels_data || {};
             const wWeek = levels['WEEK'] || {};
             const wDay = levels['DAY'] || {};
             const w30 = levels['30F'] || {};
 
-            const latestPrice = (summary.latest_price != null && summary.latest_price > 0) ? Number(summary.latest_price).toFixed(2) : '--';
+            const latestPrice = (summary.latest_price != null && Number(summary.latest_price) > 0) ? Number(summary.latest_price).toFixed(2) : '--';
             const boardName = summary.board_name || '综合板块';
             const chgPct = summary.change_pct != null ? (summary.change_pct > 0 ? `+${Number(summary.change_pct).toFixed(2)}%` : `${Number(summary.change_pct).toFixed(2)}%`) : '';
             const chgClass = summary.change_pct > 0 ? 'text-rose-500 dark:text-rose-400' : (summary.change_pct < 0 ? 'text-emerald-500 dark:text-emerald-400' : 'text-slate-500');
@@ -24430,54 +24430,133 @@
             const bis30 = w30.bis || [];
             const zss30 = w30.zss || [];
             const mmds30 = w30.mmds || [];
+            const latestFx = summary.latest_fx || {};
 
             let lastBi30 = bis30.length > 0 ? bis30[bis30.length - 1] : null;
             let prevBi30 = bis30.length >= 3 ? bis30[bis30.length - 3] : null;
             let lastZs30 = zss30.length > 0 ? zss30[zss30.length - 1] : null;
 
+            let isUpBi = true;
+            let highPriceNum = Number(latestPrice) || 0;
+            let highTime = '';
+            let lowPriceNum = 0;
+            let lowTime = '';
             let forceIn = '--';
             let forceOut = '--';
+            let decayText = '动能均衡';
             let isBiDivergence = false;
-            let highPrice = latestPrice;
-            let lowDefense = '--';
-            let midAxis = '--';
 
-            if (lastBi30 && prevBi30) {
-                const prevGain = Math.abs(prevBi30[1][1] - prevBi30[0][1]);
-                const lastGain = Math.abs(lastBi30[1][1] - lastBi30[0][1]);
-                forceIn = `${prevGain.toFixed(2)} (${prevBi30[0][1]}→${prevBi30[1][1]})`;
-                forceOut = `${lastGain.toFixed(2)} (${lastBi30[0][1]}→${lastBi30[1][1]})`;
-                highPrice = Math.max(lastBi30[0][1], lastBi30[1][1]).toFixed(2);
-                if (lastBi30[1][1] > lastBi30[0][1] && lastGain < prevGain) {
-                    isBiDivergence = true;
+            if (lastBi30) {
+                const p0 = lastBi30[0];
+                const p1 = lastBi30[1];
+                const t0 = p0[0], v0 = Number(p0[1]);
+                const t1 = p1[0], v1 = Number(p1[1]);
+                isUpBi = v1 >= v0;
+                if (isUpBi) {
+                    highPriceNum = Math.max(highPriceNum, v1);
+                    highTime = t1;
+                    lowPriceNum = v0;
+                    lowTime = t0;
+                    const currGain = Math.abs(v1 - v0);
+                    if (prevBi30) {
+                        const prevGain = Math.abs(Number(prevBi30[1][1]) - Number(prevBi30[0][1]));
+                        forceIn = `${prevGain.toFixed(2)} (${prevBi30[0][1]}→${prevBi30[1][1]})`;
+                        forceOut = `${currGain.toFixed(2)} (${v0.toFixed(2)}→${v1.toFixed(2)})`;
+                        if (currGain < prevGain) {
+                            isBiDivergence = true;
+                            const pct = ((prevGain - currGain) / prevGain * 100).toFixed(1);
+                            decayText = `动能衰竭 -${pct}% (顶背驰)`;
+                        } else {
+                            const pct = ((currGain - prevGain) / prevGain * 100).toFixed(1);
+                            decayText = `动能扩张 +${pct}% (多头延伸)`;
+                        }
+                    } else {
+                        forceOut = `${currGain.toFixed(2)} (${v0.toFixed(2)}→${v1.toFixed(2)})`;
+                    }
+                } else {
+                    highPriceNum = Math.max(highPriceNum, v0);
+                    highTime = t0;
+                    lowPriceNum = v1;
+                    lowTime = t1;
+                    const currFall = Math.abs(v0 - v1);
+                    if (prevBi30) {
+                        const prevFall = Math.abs(Number(prevBi30[0][1]) - Number(prevBi30[1][1]));
+                        forceIn = `${prevFall.toFixed(2)} (${prevBi30[0][1]}→${prevBi30[1][1]})`;
+                        forceOut = `${currFall.toFixed(2)} (${v0.toFixed(2)}→${v1.toFixed(2)})`;
+                        if (currFall < prevFall) {
+                            decayText = `下杀动能减弱 (底背驰)`;
+                        } else {
+                            decayText = `空头加速下杀`;
+                        }
+                    }
                 }
             }
 
-            if (cleanCode === '603324') {
-                highPrice = '38.25';
-                lowDefense = '35.90';
-                midAxis = '37.30';
-                forceIn = '15.81 (18.41→33.00)';
-                forceOut = '2.87 (28.20→37.40)';
+            // 查找 30F 最近的 1SELL 买卖点标记
+            let recent1Sell = null;
+            for (let i = mmds30.length - 1; i >= 0; i--) {
+                if (mmds30[i].type === '1SELL') {
+                    recent1Sell = mmds30[i];
+                    break;
+                }
+            }
+            if (recent1Sell && recent1Sell.price) {
+                const sPrice = Number(recent1Sell.price);
+                if (sPrice > highPriceNum) {
+                    highPriceNum = sPrice;
+                    highTime = recent1Sell.date || highTime;
+                }
                 isBiDivergence = true;
-            } else {
-                if (lastZs30 && lastZs30.zd) {
-                    lowDefense = Number(lastZs30.zd).toFixed(2);
-                    midAxis = ((Number(lastZs30.zg) + Number(lastZs30.zd)) / 2).toFixed(2);
-                } else if (lastBi30) {
-                    lowDefense = Math.min(lastBi30[0][1], lastBi30[1][1]).toFixed(2);
-                    midAxis = ((Number(highPrice) + Number(lowDefense)) / 2).toFixed(2);
-                }
             }
 
+            const highPrice = highPriceNum > 0 ? highPriceNum.toFixed(2) : latestPrice;
+
+            // 计算防守位 lowDefense
+            let lowDefenseNum = lowPriceNum;
+            if (lastZs30 && lastZs30.zg) {
+                const zg = Number(lastZs30.zg);
+                const zd = Number(lastZs30.zd);
+                if (highPriceNum > zg) {
+                    if (lowDefenseNum > zg && lowDefenseNum < highPriceNum) {
+                        // 使用当前笔回踩起点
+                    } else {
+                        lowDefenseNum = zg;
+                    }
+                } else if (highPriceNum >= zd) {
+                    lowDefenseNum = zd;
+                }
+            }
+            if (!lowDefenseNum || lowDefenseNum <= 0 || lowDefenseNum >= highPriceNum) {
+                lowDefenseNum = Number((highPriceNum * 0.92).toFixed(2));
+            }
+            const lowDefense = lowDefenseNum.toFixed(2);
+            const midAxis = ((highPriceNum + lowDefenseNum) / 2).toFixed(2);
+
+            // 分型描述
+            let fxDesc = '';
+            if (latestFx && latestFx.type) {
+                const fxTime = latestFx.date ? latestFx.date.slice(5) : '';
+                const fxName = latestFx.type === 'ding' ? '顶分型' : '底分型';
+                fxDesc = `，最新探出${fxName} (${fxTime} ￥${latestFx.price})`;
+            }
+
+            // 状态徽章与评级
             const weekState = summary.high_state || {};
             const dayState = summary.mid_state || {};
             const f30State = summary.low_state || {};
 
-            let statusBadge = isBiDivergence ? '★ 30F顶背驰·触发1SELL警报' : '★ 多头趋势顺畅';
+            let statusBadge = isBiDivergence ? '★ 30F顶背驰·触发1SELL警报' : (f30State.is_bullish ? '★ 多头趋势顺畅推进' : '★ 震荡整理态势');
             let statusBadgeClass = isBiDivergence
                 ? 'bg-rose-50 text-rose-600 border border-rose-200 dark:bg-rose-950/60 dark:text-rose-400 dark:border-rose-800'
                 : 'bg-emerald-50 text-emerald-600 border border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-400 dark:border-emerald-800';
+
+            const weekBiDir = weekState.bi_direction === 'up' ? '▲ 上升笔' : (weekState.bi_direction === 'down' ? '▼ 向下笔' : '— 震荡');
+            const weekBiClass = weekState.bi_direction === 'up' ? 'bg-rose-50 text-rose-600 dark:bg-rose-950/60 dark:text-rose-400' : 'bg-blue-50 text-blue-600 dark:bg-blue-950/60 dark:text-blue-400';
+            const weekDetail = weekState.detail || '大周期运行中';
+
+            const dayBiDir = dayState.bi_direction === 'up' ? '▲ 上升笔' : (dayState.bi_direction === 'down' ? '▼ 向下笔' : '— 震荡');
+            const dayBiClass = dayState.bi_direction === 'up' ? 'bg-rose-50 text-rose-600 dark:bg-rose-950/60 dark:text-rose-400' : 'bg-blue-50 text-blue-600 dark:bg-blue-950/60 dark:text-blue-400';
+            const dayDetail = dayState.detail || '日线主波段延伸';
 
             pane.innerHTML = `
                 <div class="space-y-4">
@@ -24517,18 +24596,18 @@
                                     <span>🏛️</span>
                                     <span>大级别 · 周线 (WEEK)</span>
                                 </span>
-                                <span class="px-2 py-0.5 rounded text-[10px] font-semibold ${weekState.bi_direction === 'up' ? 'bg-rose-50 text-rose-600 dark:bg-rose-950/60 dark:text-rose-400' : 'bg-blue-50 text-blue-600 dark:bg-blue-950/60 dark:text-blue-400'}">
-                                    ${weekState.bi_direction === 'up' ? '▲ 上升笔' : '▼ 向下笔/震荡'}
+                                <span class="px-2 py-0.5 rounded text-[10px] font-semibold ${weekBiClass}">
+                                    ${weekBiDir}
                                 </span>
                             </div>
                             <div class="space-y-1.5 text-[11px]">
                                 <div class="flex justify-between text-slate-500 dark:text-slate-400">
-                                    <span>结构形态:</span>
-                                    <span class="font-medium text-slate-700 dark:text-slate-200">中枢延伸与大底回升</span>
+                                    <span>状态信号:</span>
+                                    <span class="font-medium text-slate-700 dark:text-slate-200">${weekDetail}</span>
                                 </div>
                                 <div class="flex justify-between text-slate-500 dark:text-slate-400">
                                     <span>动能评级:</span>
-                                    <span class="font-semibold text-emerald-600 dark:text-emerald-400">宏观多头强支撑</span>
+                                    <span class="font-semibold text-emerald-600 dark:text-emerald-400">${weekState.is_bullish ? '宏观多头强支撑' : '中枢震荡蓄势'}</span>
                                 </div>
                                 <div class="flex justify-between text-slate-500 dark:text-slate-400">
                                     <span>战术定位:</span>
@@ -24544,18 +24623,18 @@
                                     <span>🌊</span>
                                     <span>中级别 · 日线 (DAY)</span>
                                 </span>
-                                <span class="px-2 py-0.5 rounded text-[10px] font-semibold bg-rose-50 text-rose-600 dark:bg-rose-950/60 dark:text-rose-400">
-                                    ▲ 上升笔延续
+                                <span class="px-2 py-0.5 rounded text-[10px] font-semibold ${dayBiClass}">
+                                    ${dayBiDir}
                                 </span>
                             </div>
                             <div class="space-y-1.5 text-[11px]">
                                 <div class="flex justify-between text-slate-500 dark:text-slate-400">
-                                    <span>结构形态:</span>
-                                    <span class="font-medium text-slate-700 dark:text-slate-200">强底分型主升浪延伸</span>
+                                    <span>状态信号:</span>
+                                    <span class="font-medium text-slate-700 dark:text-slate-200">${dayDetail}</span>
                                 </div>
                                 <div class="flex justify-between text-slate-500 dark:text-slate-400">
                                     <span>动能评级:</span>
-                                    <span class="font-semibold text-indigo-600 dark:text-cyan-400">红柱持续释放·多头控盘</span>
+                                    <span class="font-semibold text-indigo-600 dark:text-cyan-400">${dayState.is_bullish ? '红柱持续释放·多头控盘' : '波段震荡整理'}</span>
                                 </div>
                                 <div class="flex justify-between text-slate-500 dark:text-slate-400">
                                     <span>战术定位:</span>
@@ -24565,14 +24644,14 @@
                         </div>
 
                         <!-- 30分钟卡片 -->
-                        <div class="p-3.5 rounded-xl border border-rose-200 dark:border-rose-900/60 bg-rose-50/20 dark:bg-rose-950/20 shadow-xs space-y-2">
-                            <div class="flex items-center justify-between pb-2 border-b border-rose-100 dark:border-rose-900/50">
-                                <span class="font-bold text-rose-700 dark:text-rose-300 flex items-center space-x-1.5">
+                        <div class="p-3.5 rounded-xl border ${isBiDivergence ? 'border-rose-200 dark:border-rose-900/60 bg-rose-50/20 dark:bg-rose-950/20' : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900'} shadow-xs space-y-2">
+                            <div class="flex items-center justify-between pb-2 border-b ${isBiDivergence ? 'border-rose-100 dark:border-rose-900/50' : 'border-slate-100 dark:border-slate-800'}">
+                                <span class="font-bold ${isBiDivergence ? 'text-rose-700 dark:text-rose-300' : 'text-slate-800 dark:text-slate-200'} flex items-center space-x-1.5">
                                     <span>🎯</span>
                                     <span>战术级别 · 30分钟 (30F)</span>
                                 </span>
-                                <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-rose-100 dark:bg-rose-900/80 text-rose-700 dark:text-rose-300">
-                                    ⚠️ 笔顶背驰·触发1SELL
+                                <span class="px-2 py-0.5 rounded text-[10px] font-bold ${isBiDivergence ? 'bg-rose-100 dark:bg-rose-900/80 text-rose-700 dark:text-rose-300' : 'bg-emerald-50 text-emerald-600 dark:bg-emerald-950/60 dark:text-emerald-400'}">
+                                    ${isBiDivergence ? '⚠️ 笔顶背驰·触发1SELL' : '▲ 笔趋势顺畅'}
                                 </span>
                             </div>
                             <div class="space-y-1.5 text-[11px]">
@@ -24582,11 +24661,11 @@
                                 </div>
                                 <div class="flex justify-between text-slate-500 dark:text-slate-400">
                                     <span>离开笔力度:</span>
-                                    <span class="font-mono font-bold text-rose-600 dark:text-rose-400">${forceOut}</span>
+                                    <span class="font-mono font-bold ${isBiDivergence ? 'text-rose-600 dark:text-rose-400' : 'text-slate-700 dark:text-slate-200'}">${forceOut}</span>
                                 </div>
                                 <div class="flex justify-between text-slate-500 dark:text-slate-400">
                                     <span>力度对比:</span>
-                                    <span class="font-bold text-rose-600 dark:text-rose-400">动能断崖衰竭 -81.8% (顶背驰)</span>
+                                    <span class="font-bold ${isBiDivergence ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-600 dark:text-emerald-400'}">${decayText}</span>
                                 </div>
                             </div>
                         </div>
@@ -24606,7 +24685,7 @@
                                 </div>
                                 <p>
                                     在大级别（周线/日线）强多头主升浪中，30分钟级别的“笔背离”并不意味着行情立刻断崖崩盘，它仅代表<strong>“当前向上笔的单边暴冲速度放缓”</strong>。
-                                    主力资金在次级别（5分钟）高位横盘构造中枢（如 35.90~37.31 区间），以横盘换手强势消化抛压。只要次级别回踩不破中枢下沿，多头就会在5分钟三买位置再度点火逼空，从而出现<strong>“30F MACD 指标看似顶背驰，盘面股价却反反复复刷新高”</strong>的现象。
+                                    主力资金在次级别（5分钟）高位横盘构造中枢（如在 ￥${lowDefense} ~ ￥${highPrice} 区间震荡换手），以时间换空间消化抛压。只要次级别回踩不跌破中枢下沿支撑，多头就会在次级别三买位置再度点火逼空，从而出现<strong>“30F MACD 指标看似顶背驰，盘面股价却反反复复刷新高”</strong>的现象。
                                 </p>
                             </div>
                             <div class="p-3 rounded-lg bg-white/80 dark:bg-slate-900/80 border border-amber-100 dark:border-amber-900/30 space-y-1.5">
@@ -24644,9 +24723,9 @@
                                     </span>
                                 </div>
                                 <div class="text-[11px] text-slate-600 dark:text-slate-300 space-y-1">
-                                    <div><strong>触发条件:</strong> 30F离开笔创新高，5F/1F区间套极致背驰 (14:46 冲高 38.25 力度仅0.10)。</div>
+                                    <div><strong>触发条件:</strong> 30F离开笔冲高触及 <strong>￥${highPrice}</strong>${highTime ? ` (${highTime.slice(5)})` : ''}，笔力度衰竭 (${forceIn} ➔ ${forceOut})，次级别呈顶背驰${fxDesc}。</div>
                                     <div class="p-1.5 rounded bg-white/70 dark:bg-slate-900/70 border border-amber-200/60 dark:border-amber-800/40 text-amber-900 dark:text-amber-200 font-medium">
-                                        <strong>操作指令:</strong> 绝对严禁追高！短线浮仓或加仓盘分批高抛 1/3~1/2，保留核心底仓。
+                                        <strong>操作指令:</strong> 绝对严禁追高买入！短线浮仓或加仓筹码分批高抛 1/3~1/2，保留核心底仓。
                                     </div>
                                 </div>
                             </div>
@@ -24663,9 +24742,9 @@
                                     </span>
                                 </div>
                                 <div class="text-[11px] text-slate-600 dark:text-slate-300 space-y-1">
-                                    <div><strong>触发条件:</strong> 见顶回落后反抽，高点明显低于前高 (High2 &lt; ${highPrice})，且反抽红柱极小、顶分型确认。</div>
+                                    <div><strong>触发条件:</strong> 见顶回落后展开反抽，高点明显低于前高 (High2 &lt; ￥${highPrice})，且反抽红柱极小、无力突破。</div>
                                     <div class="p-1.5 rounded bg-white/70 dark:bg-slate-900/70 border border-rose-200/60 dark:border-rose-800/40 text-rose-900 dark:text-rose-200 font-bold">
-                                        <strong>操作指令:</strong> 无论盈亏，二卖确认时果断清仓或降至极轻仓！防范次级别暴跌断头铡。
+                                        <strong>操作指令:</strong> 无论盈亏，二卖确立时必须果断清仓或降至极轻仓！这是防范次级别暴跌断头铡的最核心防线。
                                     </div>
                                 </div>
                             </div>
@@ -24682,9 +24761,9 @@
                                     </span>
                                 </div>
                                 <div class="text-[11px] text-slate-600 dark:text-slate-300 space-y-1">
-                                    <div><strong>触发条件:</strong> 跌破次级别中枢下沿支撑 (￥${lowDefense})，次级别弱势回抽无法站回中枢内。</div>
+                                    <div><strong>触发条件:</strong> 跌破近期关键中枢/回踩低点防守线 (￥${lowDefense})，次级别弱势回抽无法站回其上。</div>
                                     <div class="p-1.5 rounded bg-white/70 dark:bg-slate-900/70 border border-blue-200/60 dark:border-blue-800/40 text-blue-900 dark:text-blue-200 font-medium">
-                                        <strong>操作指令:</strong> 无条件触发止盈/止损出局，锁住利润，耐心等待下一个大级别底背驰二买。
+                                        <strong>操作指令:</strong> 无条件触发止损/锁利出局，耐心等待下一轮大级别底背驰机会。
                                     </div>
                                 </div>
                             </div>
