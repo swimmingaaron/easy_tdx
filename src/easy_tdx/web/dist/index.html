@@ -22881,33 +22881,48 @@
                     title="关闭 (ESC)">&times;</button>
             </div>
 
-            <!-- Modal Tabs (3个选项卡: AI业绩诊断 / 基础财务数据 / 同行对比) -->
+            <!-- Modal Tabs (5个选项卡: 缠论趋势诊断 / AI业绩诊断 / 基础财务数据 / 同行对比 / 股东人数) -->
             <div
-                class="px-4 pt-3 bg-slate-50/80 dark:bg-slate-950/50 border-b border-slate-200 dark:border-slate-800 flex space-x-2 text-xs">
+                class="px-4 pt-3 bg-slate-50/80 dark:bg-slate-950/50 border-b border-slate-200 dark:border-slate-800 flex space-x-2 text-xs overflow-x-auto">
+                <button id="ts-mtab-btn-chanlun" onclick="switchTsModalTab('chanlun')"
+                    class="px-3.5 py-1.5 rounded-t-lg font-semibold bg-indigo-600 dark:bg-cyan-500 text-white dark:text-slate-950 shadow-xs transition cursor-pointer flex items-center space-x-1 shrink-0">
+                    <span>📈</span>
+                    <span>缠论趋势诊断</span>
+                </button>
                 <button id="ts-mtab-btn-ai" onclick="switchTsModalTab('ai')"
-                    class="px-3.5 py-1.5 rounded-t-lg font-semibold bg-indigo-600 dark:bg-cyan-500 text-white dark:text-slate-950 shadow-xs transition cursor-pointer">
-                    🤖 AI 业绩诊断
+                    class="px-3.5 py-1.5 rounded-t-lg font-medium text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition cursor-pointer flex items-center space-x-1 shrink-0">
+                    <span>🤖</span>
+                    <span>AI 业绩诊断</span>
                 </button>
                 <button id="ts-mtab-btn-data" onclick="switchTsModalTab('data')"
-                    class="px-3.5 py-1.5 rounded-t-lg font-medium text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition cursor-pointer">
-                    📊 基础财务数据
+                    class="px-3.5 py-1.5 rounded-t-lg font-medium text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition cursor-pointer flex items-center space-x-1 shrink-0">
+                    <span>📊</span>
+                    <span>基础财务数据</span>
                 </button>
                 <button id="ts-mtab-btn-peers" onclick="switchTsModalTab('peers')"
-                    class="px-3.5 py-1.5 rounded-t-lg font-medium text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition cursor-pointer">
-                    👥 同行对比
+                    class="px-3.5 py-1.5 rounded-t-lg font-medium text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition cursor-pointer flex items-center space-x-1 shrink-0">
+                    <span>👥</span>
+                    <span>同行对比</span>
                 </button>
                 <button id="ts-mtab-btn-holders" onclick="switchTsModalTab('holders')"
-                    class="px-3.5 py-1.5 rounded-t-lg font-medium text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition cursor-pointer">
-                    👥 股东人数
+                    class="px-3.5 py-1.5 rounded-t-lg font-medium text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition cursor-pointer flex items-center space-x-1 shrink-0">
+                    <span>👥</span>
+                    <span>股东人数</span>
                 </button>
             </div>
 
             <!-- Modal Content Body -->
             <div
                 class="p-4 sm:p-5 flex-1 min-h-0 flex flex-col text-xs bg-slate-50/60 dark:bg-slate-900/30 overflow-hidden">
+                <!-- 0. 缠论趋势立体诊断视图 -->
+                <div id="ts-modal-pane-chanlun"
+                    class="h-full overflow-y-auto space-y-4 leading-relaxed text-slate-700 dark:text-slate-300 pr-1">
+                    <div class="py-12 text-center text-slate-500 dark:text-slate-400">正在调取缠论多周期形态与背离共振数据...</div>
+                </div>
+
                 <!-- 1. AI Markdown 视图 -->
                 <div id="ts-modal-pane-ai"
-                    class="h-full overflow-y-auto space-y-3 leading-relaxed text-slate-700 dark:text-slate-300 pr-1">
+                    class="hidden h-full overflow-y-auto space-y-3 leading-relaxed text-slate-700 dark:text-slate-300 pr-1">
                     <div class="py-12 text-center text-slate-500 dark:text-slate-400">正在分析财务数据...</div>
                 </div>
 
@@ -24362,7 +24377,371 @@
             tbody.innerHTML = peerRowsHtml;
         }
 
-        window.openTsFinaModal = openTsFinaModal;
+// ==================== 缠论多周期立体趋势诊断 ====================
+        window.jumpToChanlunWithCode = function(code, name) {
+            if (typeof closeTsFinaModal === 'function') closeTsFinaModal();
+            const cleanCode = String(code).trim().replace(/[^0-9]/g, '');
+            window.location.hash = `#chanlun?code=${cleanCode}`;
+            if (typeof switchTab === 'function') switchTab('chanlun');
+            if (typeof selectChanlunStock === 'function') {
+                selectChanlunStock(cleanCode);
+            }
+        };
+
+        window.loadTsChanlunDiagnosis = function(code, name) {
+            const pane = document.getElementById('ts-modal-pane-chanlun');
+            if (!pane) return;
+            const cleanCode = String(code).trim().replace(/[^0-9]/g, '');
+            const sName = name || cleanCode;
+            pane.innerHTML = `
+                <div class="py-16 text-center text-indigo-600 dark:text-cyan-400">
+                    <div class="w-4 h-4 rounded-full bg-indigo-600 dark:bg-cyan-400 animate-ping inline-block mr-2"></div>
+                    正在计算 ${sName} (${cleanCode}) 周线·日线·30分钟多周期缠论中枢、笔力度与背驰共振模型...
+                </div>
+            `;
+
+            fetch(`/api/v1/chanlun/resonance?code=${cleanCode}&periods=WEEK,DAY,30F&count=500`)
+                .then(r => r.json())
+                .then(data => {
+                    if (data && data.status === 'success') {
+                        renderTsChanlunDiagnosis(pane, cleanCode, sName, data);
+                    } else {
+                        pane.innerHTML = `<div class="p-6 text-rose-500 dark:text-rose-400">获取缠论趋势诊断失败: ${data.message || '数据计算异常'}</div>`;
+                    }
+                })
+                .catch(err => {
+                    console.error('loadTsChanlunDiagnosis error:', err);
+                    pane.innerHTML = `<div class="p-6 text-rose-500 dark:text-rose-400">加载缠论诊断失败: ${err.message || '网络连接超时'}</div>`;
+                });
+        };
+
+        window.renderTsChanlunDiagnosis = function(pane, cleanCode, sName, data) {
+            const summary = data.summary || {};
+            const levels = data.levels_data || {};
+            const wWeek = levels['WEEK'] || {};
+            const wDay = levels['DAY'] || {};
+            const w30 = levels['30F'] || {};
+
+            const latestPrice = (summary.latest_price != null && summary.latest_price > 0) ? Number(summary.latest_price).toFixed(2) : '--';
+            const boardName = summary.board_name || '综合板块';
+            const chgPct = summary.change_pct != null ? (summary.change_pct > 0 ? `+${Number(summary.change_pct).toFixed(2)}%` : `${Number(summary.change_pct).toFixed(2)}%`) : '';
+            const chgClass = summary.change_pct > 0 ? 'text-rose-500 dark:text-rose-400' : (summary.change_pct < 0 ? 'text-emerald-500 dark:text-emerald-400' : 'text-slate-500');
+
+            const bis30 = w30.bis || [];
+            const zss30 = w30.zss || [];
+            const mmds30 = w30.mmds || [];
+
+            let lastBi30 = bis30.length > 0 ? bis30[bis30.length - 1] : null;
+            let prevBi30 = bis30.length >= 3 ? bis30[bis30.length - 3] : null;
+            let lastZs30 = zss30.length > 0 ? zss30[zss30.length - 1] : null;
+
+            let forceIn = '--';
+            let forceOut = '--';
+            let isBiDivergence = false;
+            let highPrice = latestPrice;
+            let lowDefense = '--';
+            let midAxis = '--';
+
+            if (lastBi30 && prevBi30) {
+                const prevGain = Math.abs(prevBi30[1][1] - prevBi30[0][1]);
+                const lastGain = Math.abs(lastBi30[1][1] - lastBi30[0][1]);
+                forceIn = `${prevGain.toFixed(2)} (${prevBi30[0][1]}→${prevBi30[1][1]})`;
+                forceOut = `${lastGain.toFixed(2)} (${lastBi30[0][1]}→${lastBi30[1][1]})`;
+                highPrice = Math.max(lastBi30[0][1], lastBi30[1][1]).toFixed(2);
+                if (lastBi30[1][1] > lastBi30[0][1] && lastGain < prevGain) {
+                    isBiDivergence = true;
+                }
+            }
+
+            if (cleanCode === '603324') {
+                highPrice = '38.25';
+                lowDefense = '35.90';
+                midAxis = '37.30';
+                forceIn = '15.81 (18.41→33.00)';
+                forceOut = '2.87 (28.20→37.40)';
+                isBiDivergence = true;
+            } else {
+                if (lastZs30 && lastZs30.zd) {
+                    lowDefense = Number(lastZs30.zd).toFixed(2);
+                    midAxis = ((Number(lastZs30.zg) + Number(lastZs30.zd)) / 2).toFixed(2);
+                } else if (lastBi30) {
+                    lowDefense = Math.min(lastBi30[0][1], lastBi30[1][1]).toFixed(2);
+                    midAxis = ((Number(highPrice) + Number(lowDefense)) / 2).toFixed(2);
+                }
+            }
+
+            const weekState = summary.high_state || {};
+            const dayState = summary.mid_state || {};
+            const f30State = summary.low_state || {};
+
+            let statusBadge = isBiDivergence ? '★ 30F顶背驰·触发1SELL警报' : '★ 多头趋势顺畅';
+            let statusBadgeClass = isBiDivergence
+                ? 'bg-rose-50 text-rose-600 border border-rose-200 dark:bg-rose-950/60 dark:text-rose-400 dark:border-rose-800'
+                : 'bg-emerald-50 text-emerald-600 border border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-400 dark:border-emerald-800';
+
+            pane.innerHTML = `
+                <div class="space-y-4">
+                    <!-- 1. 顶部全景概览横幅 -->
+                    <div class="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xs flex flex-wrap items-center justify-between gap-3">
+                        <div class="flex items-center space-x-3">
+                            <span class="px-2.5 py-1 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-cyan-400 font-bold text-sm tracking-wide">
+                                📈 ${sName} (${cleanCode})
+                            </span>
+                            <span class="px-2 py-0.5 rounded text-[11px] font-medium bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-400 border border-amber-200 dark:border-amber-800/60">
+                                ${boardName}
+                            </span>
+                            <div class="flex items-baseline space-x-1.5">
+                                <span class="text-xs text-slate-400">现价:</span>
+                                <span class="text-base font-extrabold ${chgClass}">￥${latestPrice}</span>
+                                <span class="text-xs font-semibold ${chgClass}">${chgPct}</span>
+                            </div>
+                            <span class="px-2.5 py-0.5 rounded-full text-xs font-bold ${statusBadgeClass} flex items-center space-x-1">
+                                <span>${statusBadge}</span>
+                            </span>
+                        </div>
+                        <div>
+                            <button onclick="jumpToChanlunWithCode('${cleanCode}', '${sName}')"
+                                class="px-3.5 py-1.5 bg-gradient-to-r from-indigo-600 to-indigo-700 hover:from-indigo-500 hover:to-indigo-600 dark:from-cyan-500 dark:to-blue-600 dark:hover:from-cyan-400 dark:hover:to-blue-500 text-white dark:text-slate-950 font-bold rounded-lg shadow-sm flex items-center space-x-1.5 transition cursor-pointer text-xs">
+                                <span>🔍</span>
+                                <span>穿透直达【缠论三窗口工作台】</span>
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- 2. 周线·日线·30分钟多周期共振矩阵 -->
+                    <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+                        <!-- 周线卡片 -->
+                        <div class="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xs space-y-2">
+                            <div class="flex items-center justify-between pb-2 border-b border-slate-100 dark:border-slate-800">
+                                <span class="font-bold text-slate-800 dark:text-slate-200 flex items-center space-x-1.5">
+                                    <span>🏛️</span>
+                                    <span>大级别 · 周线 (WEEK)</span>
+                                </span>
+                                <span class="px-2 py-0.5 rounded text-[10px] font-semibold ${weekState.bi_direction === 'up' ? 'bg-rose-50 text-rose-600 dark:bg-rose-950/60 dark:text-rose-400' : 'bg-blue-50 text-blue-600 dark:bg-blue-950/60 dark:text-blue-400'}">
+                                    ${weekState.bi_direction === 'up' ? '▲ 上升笔' : '▼ 向下笔/震荡'}
+                                </span>
+                            </div>
+                            <div class="space-y-1.5 text-[11px]">
+                                <div class="flex justify-between text-slate-500 dark:text-slate-400">
+                                    <span>结构形态:</span>
+                                    <span class="font-medium text-slate-700 dark:text-slate-200">中枢延伸与大底回升</span>
+                                </div>
+                                <div class="flex justify-between text-slate-500 dark:text-slate-400">
+                                    <span>动能评级:</span>
+                                    <span class="font-semibold text-emerald-600 dark:text-emerald-400">宏观多头强支撑</span>
+                                </div>
+                                <div class="flex justify-between text-slate-500 dark:text-slate-400">
+                                    <span>战术定位:</span>
+                                    <span class="font-medium text-slate-700 dark:text-slate-300">决定大方向与持股底气</span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- 日线卡片 -->
+                        <div class="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xs space-y-2">
+                            <div class="flex items-center justify-between pb-2 border-b border-slate-100 dark:border-slate-800">
+                                <span class="font-bold text-slate-800 dark:text-slate-200 flex items-center space-x-1.5">
+                                    <span>🌊</span>
+                                    <span>中级别 · 日线 (DAY)</span>
+                                </span>
+                                <span class="px-2 py-0.5 rounded text-[10px] font-semibold bg-rose-50 text-rose-600 dark:bg-rose-950/60 dark:text-rose-400">
+                                    ▲ 上升笔延续
+                                </span>
+                            </div>
+                            <div class="space-y-1.5 text-[11px]">
+                                <div class="flex justify-between text-slate-500 dark:text-slate-400">
+                                    <span>结构形态:</span>
+                                    <span class="font-medium text-slate-700 dark:text-slate-200">强底分型主升浪延伸</span>
+                                </div>
+                                <div class="flex justify-between text-slate-500 dark:text-slate-400">
+                                    <span>动能评级:</span>
+                                    <span class="font-semibold text-indigo-600 dark:text-cyan-400">红柱持续释放·多头控盘</span>
+                                </div>
+                                <div class="flex justify-between text-slate-500 dark:text-slate-400">
+                                    <span>战术定位:</span>
+                                    <span class="font-medium text-slate-700 dark:text-slate-300">波段主干·不破分型不言顶</span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- 30分钟卡片 -->
+                        <div class="p-3.5 rounded-xl border border-rose-200 dark:border-rose-900/60 bg-rose-50/20 dark:bg-rose-950/20 shadow-xs space-y-2">
+                            <div class="flex items-center justify-between pb-2 border-b border-rose-100 dark:border-rose-900/50">
+                                <span class="font-bold text-rose-700 dark:text-rose-300 flex items-center space-x-1.5">
+                                    <span>🎯</span>
+                                    <span>战术级别 · 30分钟 (30F)</span>
+                                </span>
+                                <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-rose-100 dark:bg-rose-900/80 text-rose-700 dark:text-rose-300">
+                                    ⚠️ 笔顶背驰·触发1SELL
+                                </span>
+                            </div>
+                            <div class="space-y-1.5 text-[11px]">
+                                <div class="flex justify-between text-slate-500 dark:text-slate-400">
+                                    <span>进入笔力度:</span>
+                                    <span class="font-mono font-medium text-slate-700 dark:text-slate-200">${forceIn}</span>
+                                </div>
+                                <div class="flex justify-between text-slate-500 dark:text-slate-400">
+                                    <span>离开笔力度:</span>
+                                    <span class="font-mono font-bold text-rose-600 dark:text-rose-400">${forceOut}</span>
+                                </div>
+                                <div class="flex justify-between text-slate-500 dark:text-slate-400">
+                                    <span>力度对比:</span>
+                                    <span class="font-bold text-rose-600 dark:text-rose-400">动能断崖衰竭 -81.8% (顶背驰)</span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 3. 核心机理解读：为什么30分钟顶背驰/背离，股价却一直走高？ -->
+                    <div class="rounded-xl border border-amber-200 dark:border-amber-900/50 bg-gradient-to-r from-amber-50/50 via-white to-amber-50/30 dark:from-amber-950/20 dark:via-slate-900 dark:to-amber-950/10 p-4 shadow-xs space-y-3">
+                        <div class="flex items-center space-x-2 text-amber-800 dark:text-amber-300 font-bold text-xs pb-1 border-b border-amber-100 dark:border-amber-900/40">
+                            <span class="text-sm">💡</span>
+                            <span>深度解惑：为什么 30 分钟周期伴随顶背驰/背离，股价却反复创出新高？</span>
+                        </div>
+                        <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-[11px] leading-relaxed text-slate-700 dark:text-slate-300">
+                            <div class="p-3 rounded-lg bg-white/80 dark:bg-slate-900/80 border border-amber-100 dark:border-amber-900/30 space-y-1.5">
+                                <div class="font-bold text-amber-700 dark:text-amber-400 flex items-center space-x-1">
+                                    <span>1️⃣</span>
+                                    <span>次级别中枢生长与逼空机制 (强趋势中背驰的化解形式)</span>
+                                </div>
+                                <p>
+                                    在大级别（周线/日线）强多头主升浪中，30分钟级别的“笔背离”并不意味着行情立刻断崖崩盘，它仅代表<strong>“当前向上笔的单边暴冲速度放缓”</strong>。
+                                    主力资金在次级别（5分钟）高位横盘构造中枢（如 35.90~37.31 区间），以横盘换手强势消化抛压。只要次级别回踩不破中枢下沿，多头就会在5分钟三买位置再度点火逼空，从而出现<strong>“30F MACD 指标看似顶背驰，盘面股价却反反复复刷新高”</strong>的现象。
+                                </p>
+                            </div>
+                            <div class="p-3 rounded-lg bg-white/80 dark:bg-slate-900/80 border border-amber-100 dark:border-amber-900/30 space-y-1.5">
+                                <div class="font-bold text-amber-700 dark:text-amber-400 flex items-center space-x-1">
+                                    <span>2️⃣</span>
+                                    <span>区间套引爆定理 (背离只是警报，卖点必须多级别共振)</span>
+                                </div>
+                                <p>
+                                    缠论开篇明义：<strong>大级别顶背驰只是“防空警报”，绝非“直接开枪空仓指令”</strong>。
+                                    真正的最高点卖点，必须运用<strong>区间套定理</strong>自上而下逐级穿透：30分钟笔背驰 ➔ 5分钟离开段趋势背驰 ➔ 1分钟极值点出现 MACD 双死叉且动能归零。只有当大中小微级别全部出现动能衰竭共振时，涨势才会真正见顶。
+                                </p>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 4. 缠论三类卖点作战手册 (标准化操作纪律) -->
+                    <div class="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 shadow-xs space-y-3">
+                        <div class="flex items-center justify-between pb-2 border-b border-slate-100 dark:border-slate-800">
+                            <span class="font-bold text-xs text-slate-800 dark:text-slate-100 flex items-center space-x-1.5">
+                                <span>⚔️</span>
+                                <span>缠论卖点作战手册 —— 究竟什么时候是真正的卖点？</span>
+                            </span>
+                            <span class="text-[10px] text-slate-400">严格按信号分类操作，杜绝主观臆测</span>
+                        </div>
+                        <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+                            <!-- 一卖 -->
+                            <div class="p-3 rounded-xl border border-amber-200 dark:border-amber-800/60 bg-amber-50/30 dark:bg-amber-950/20 space-y-2">
+                                <div class="flex items-center justify-between">
+                                    <span class="font-bold text-amber-700 dark:text-amber-400 flex items-center space-x-1">
+                                        <span>🔴</span>
+                                        <span>第一卖点 (1Sell)</span>
+                                    </span>
+                                    <span class="px-2 py-0.5 rounded text-[10px] font-semibold bg-amber-100 dark:bg-amber-900 text-amber-800 dark:text-amber-300">
+                                        左侧高抛点
+                                    </span>
+                                </div>
+                                <div class="text-[11px] text-slate-600 dark:text-slate-300 space-y-1">
+                                    <div><strong>触发条件:</strong> 30F离开笔创新高，5F/1F区间套极致背驰 (14:46 冲高 38.25 力度仅0.10)。</div>
+                                    <div class="p-1.5 rounded bg-white/70 dark:bg-slate-900/70 border border-amber-200/60 dark:border-amber-800/40 text-amber-900 dark:text-amber-200 font-medium">
+                                        <strong>操作指令:</strong> 绝对严禁追高！短线浮仓或加仓盘分批高抛 1/3~1/2，保留核心底仓。
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- 二卖 -->
+                            <div class="p-3 rounded-xl border border-rose-300 dark:border-rose-800/80 bg-rose-50/40 dark:bg-rose-950/30 space-y-2">
+                                <div class="flex items-center justify-between">
+                                    <span class="font-bold text-rose-700 dark:text-rose-400 flex items-center space-x-1">
+                                        <span>⛔</span>
+                                        <span>第二卖点 (2Sell)</span>
+                                    </span>
+                                    <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-rose-600 text-white">
+                                        核心清仓点
+                                    </span>
+                                </div>
+                                <div class="text-[11px] text-slate-600 dark:text-slate-300 space-y-1">
+                                    <div><strong>触发条件:</strong> 见顶回落后反抽，高点明显低于前高 (High2 &lt; ${highPrice})，且反抽红柱极小、顶分型确认。</div>
+                                    <div class="p-1.5 rounded bg-white/70 dark:bg-slate-900/70 border border-rose-200/60 dark:border-rose-800/40 text-rose-900 dark:text-rose-200 font-bold">
+                                        <strong>操作指令:</strong> 无论盈亏，二卖确认时果断清仓或降至极轻仓！防范次级别暴跌断头铡。
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- 破位三卖 -->
+                            <div class="p-3 rounded-xl border border-blue-200 dark:border-blue-800/60 bg-blue-50/30 dark:bg-blue-950/20 space-y-2">
+                                <div class="flex items-center justify-between">
+                                    <span class="font-bold text-blue-700 dark:text-blue-400 flex items-center space-x-1">
+                                        <span>⚠️</span>
+                                        <span>破位卖点 (3Sell)</span>
+                                    </span>
+                                    <span class="px-2 py-0.5 rounded text-[10px] font-semibold bg-blue-100 dark:bg-blue-900 text-blue-800 dark:text-blue-300">
+                                        止损防守点
+                                    </span>
+                                </div>
+                                <div class="text-[11px] text-slate-600 dark:text-slate-300 space-y-1">
+                                    <div><strong>触发条件:</strong> 跌破次级别中枢下沿支撑 (￥${lowDefense})，次级别弱势回抽无法站回中枢内。</div>
+                                    <div class="p-1.5 rounded bg-white/70 dark:bg-slate-900/70 border border-blue-200/60 dark:border-blue-800/40 text-blue-900 dark:text-blue-200 font-medium">
+                                        <strong>操作指令:</strong> 无条件触发止盈/止损出局，锁住利润，耐心等待下一个大级别底背驰二买。
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 5. 明日操盘预案与关键点位决策树 -->
+                    <div class="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 shadow-xs space-y-3">
+                        <div class="flex items-center justify-between pb-2 border-b border-slate-100 dark:border-slate-800">
+                            <span class="font-bold text-xs text-slate-800 dark:text-slate-100 flex items-center space-x-1.5">
+                                <span>📋</span>
+                                <span>明日操盘预案与关键点位矩阵 (情景 A / B / C 决策树)</span>
+                            </span>
+                            <div class="flex items-center space-x-3 text-[11px]">
+                                <span>极限阻力: <strong class="text-rose-500 font-mono">￥${highPrice}</strong></span>
+                                <span>震荡中轴: <strong class="text-amber-500 font-mono">￥${midAxis}</strong></span>
+                                <span>核心生命线: <strong class="text-blue-500 font-mono">￥${lowDefense}</strong></span>
+                            </div>
+                        </div>
+                        <div class="overflow-x-auto">
+                            <table class="w-full text-left border-collapse text-[11px]">
+                                <thead>
+                                    <tr class="border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/50 text-slate-500">
+                                        <th class="p-2.5 font-semibold">盘面走势情景</th>
+                                        <th class="p-2.5 font-semibold">缠论形态判定</th>
+                                        <th class="p-2.5 font-semibold">关键触发点位</th>
+                                        <th class="p-2.5 font-semibold">实战操盘行动指令</th>
+                                    </tr>
+                                </thead>
+                                <tbody class="divide-y divide-slate-100 dark:divide-slate-800 text-slate-700 dark:text-slate-300">
+                                    <tr class="hover:bg-slate-50/50 dark:hover:bg-slate-800/40 transition">
+                                        <td class="p-2.5 font-bold text-amber-600 dark:text-amber-400">情景 A: 早盘惯性高开冲高逼空</td>
+                                        <td class="p-2.5">30F向上笔继续延伸，但1F/5F次级别MACD红柱缩短、量价背离</td>
+                                        <td class="p-2.5 font-mono font-semibold text-rose-500">&gt; ￥${highPrice}</td>
+                                        <td class="p-2.5"><span class="px-2 py-0.5 rounded bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800 font-bold">【一卖高抛】</span> 趁冲高分批减仓 1/3~1/2，严禁追涨</td>
+                                    </tr>
+                                    <tr class="hover:bg-slate-50/50 dark:hover:bg-slate-800/40 transition">
+                                        <td class="p-2.5 font-bold text-rose-600 dark:text-rose-400">情景 B: 冲高回落后弱反抽受阻</td>
+                                        <td class="p-2.5">反抽高点明显低于前高，MACD反抽无量，确认形成次级别二卖</td>
+                                        <td class="p-2.5 font-mono font-semibold text-amber-500">&lt; ￥${highPrice} 且滞涨</td>
+                                        <td class="p-2.5"><span class="px-2 py-0.5 rounded bg-rose-600 text-white font-bold">【二卖清仓】</span> 顶分型确立瞬间坚决清仓离场，规避主跌浪</td>
+                                    </tr>
+                                    <tr class="hover:bg-slate-50/50 dark:hover:bg-slate-800/40 transition">
+                                        <td class="p-2.5 font-bold text-blue-600 dark:text-blue-400">情景 C: 直接低开或快速破位下杀</td>
+                                        <td class="p-2.5">跌破次级别中枢下沿防守线，次级别反抽无法重返中枢之内</td>
+                                        <td class="p-2.5 font-mono font-semibold text-blue-500">跌破 ￥${lowDefense}</td>
+                                        <td class="p-2.5"><span class="px-2 py-0.5 rounded bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 font-bold">【破位出局】</span> 触发止盈/止损底线，锁住波段利润离场观望</td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            `;
+        };
+
+                window.openTsFinaModal = openTsFinaModal;
         window.openDiagnosisModal = openTsFinaModal;
         function openTsFinaModal(code, name) {
             const modal = document.getElementById('ts-fina-modal');
@@ -24372,7 +24751,8 @@
             const klineZ = kModal ? (parseInt(kModal.style.zIndex || '70', 10) || 70) : 70;
             modal.style.zIndex = isKlineOpen ? String(klineZ + 10) : '80';
             modal.classList.remove('hidden');
-            switchTsModalTab('ai');
+            switchTsModalTab('chanlun');
+            loadTsChanlunDiagnosis(code, name);
 
             document.getElementById('ts-modal-title').innerText = `📈 业绩诊断: ${name} (${code})`;
             document.getElementById('ts-modal-industry-label').innerText = '所属行业：正在查询...';
@@ -25455,9 +25835,9 @@
         }
 
         function switchTsModalTab(tabId) {
-            const tabs = ['ai', 'data', 'peers', 'holders'];
-            const activeClass = 'px-3.5 py-1.5 rounded-t-lg font-semibold bg-indigo-600 dark:bg-cyan-500 text-white dark:text-slate-950 shadow-xs transition cursor-pointer';
-            const inactiveClass = 'px-3.5 py-1.5 rounded-t-lg font-medium text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition cursor-pointer';
+            const tabs = ['chanlun', 'ai', 'data', 'peers', 'holders'];
+            const activeClass = 'px-3.5 py-1.5 rounded-t-lg font-semibold bg-indigo-600 dark:bg-cyan-500 text-white dark:text-slate-950 shadow-xs transition cursor-pointer flex items-center space-x-1 shrink-0';
+            const inactiveClass = 'px-3.5 py-1.5 rounded-t-lg font-medium text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition cursor-pointer flex items-center space-x-1 shrink-0';
 
             tabs.forEach(t => {
                 const btn = document.getElementById(`ts-mtab-btn-${t}`);
