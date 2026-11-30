@@ -47,7 +47,6 @@
                     style.textContent = '#view-dashboard { display: none !important; } ' +
                         '#view-' + targetTab + ' { display: block !important; } ' +
                         '#header-market-panorama { display: none !important; } ' +
-                        '#btn-manual-refresh-dashboard { display: none !important; } ' +
                         '#tab-' + targetTab + ' { background: linear-gradient(to right, #06b6d4, #2563eb) !important; color: #000 !important; font-weight: 600 !important; } ' +
                         '#tab-dashboard { background: transparent !important; color: #94a3b8 !important; font-weight: normal !important; box-shadow: none !important; }';
                     document.head.appendChild(style);
@@ -2048,7 +2047,7 @@
                 </div>
             </div>
 
-            <!-- 右侧：后台刷新红开关 + 立即刷新 + 全局操作与状态指示 -->
+            <!-- 右侧：后台刷新红开关 + 全局操作与状态指示 -->
             <div class="flex items-center space-x-1.5 sm:space-x-2 shrink-0">
                 <!-- 后台自动刷新 红开关 (默认开启，点击可切换为后台休眠) -->
                 <button onclick="toggleBgAutoRefresh()" id="btn-toggle-bg-refresh"
@@ -2061,13 +2060,6 @@
                             class="relative inline-flex rounded-full h-2 w-2 bg-rose-500"></span>
                     </span>
                     <span id="bg-refresh-switch-text" class="hidden sm:inline font-mono font-bold">后台刷新: 开</span>
-                </button>
-
-                <button onclick="manualRefreshDashboard()" id="btn-manual-refresh-dashboard"
-                    class="flex items-center space-x-1 px-2.5 py-1.5 rounded-lg bg-cyan-950/70 hover:bg-cyan-900/80 text-cyan-300 border border-cyan-800/80 hover:border-cyan-700 transition cursor-pointer text-xs shadow-sm font-medium"
-                    title="立即手动刷新大盘数据">
-                    <i data-lucide="refresh-cw" class="w-3.5 h-3.5 text-cyan-400"></i>
-                    <span class="hidden sm:inline">立即刷新</span>
                 </button>
 
                 <button onclick="toggleTheme()" id="theme-toggle-btn"
@@ -7771,21 +7763,13 @@
                 }
             } catch (e) { }
 
-                        // 顶栏大盘全景标题行与手动刷新按钮仅在“大盘全景 (dashboard)”模块激活时展示，其他模块下保持顶栏精简
+            // 顶栏大盘全景标题行仅在“大盘全景 (dashboard)”模块激活时展示，其他模块下保持顶栏精简
             const headerPanorama = document.getElementById('header-market-panorama');
             if (headerPanorama) {
                 if (tId === 'dashboard') {
                     headerPanorama.classList.remove('hidden');
                 } else {
                     headerPanorama.classList.add('hidden');
-                }
-            }
-            const btnManualRefresh = document.getElementById('btn-manual-refresh-dashboard');
-            if (btnManualRefresh) {
-                if (tId === 'dashboard') {
-                    btnManualRefresh.classList.remove('hidden');
-                } else {
-                    btnManualRefresh.classList.add('hidden');
                 }
             }
 
@@ -19416,8 +19400,6 @@
         }
 
         async function manualRefreshDashboard() {
-            const btn = document.getElementById('btn-manual-refresh-dashboard');
-            if (btn) btn.classList.add('animate-pulse');
             try {
                 await Promise.allSettled([
                     loadDashboardData(),
@@ -19427,7 +19409,6 @@
             } catch (e) {
                 console.error('Manual refresh error:', e);
             } finally {
-                if (btn) btn.classList.remove('animate-pulse');
                 updateTradingStatusUI();
             }
         }
