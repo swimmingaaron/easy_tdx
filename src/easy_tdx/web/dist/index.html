@@ -1009,6 +1009,74 @@
             background-color: rgba(226, 232, 240, 0.6) !important;
         }
 
+        /* ==================== 概念板块 / 行业板块 切换胶囊 ==================== */
+        .board-tab-switcher {
+            display: inline-flex;
+            align-items: center;
+            padding: 2px;
+            border-radius: 8px;
+            background-color: rgba(15, 23, 42, 0.85);
+            border: 1px solid rgba(51, 65, 85, 0.8);
+            gap: 2px;
+        }
+
+        html.light .board-tab-switcher {
+            background-color: #f1f5f9;
+            border-color: #cbd5e1;
+        }
+
+        .board-tab-btn {
+            display: inline-flex;
+            align-items: center;
+            padding: 2px 8px;
+            border-radius: 6px;
+            font-size: 12px;
+            font-weight: 500;
+            color: #94a3b8;
+            border: 1px solid transparent;
+            transition: all 0.15s ease;
+            cursor: pointer;
+            white-space: nowrap;
+        }
+
+        .board-tab-btn:hover {
+            color: #e2e8f0;
+        }
+
+        html.light .board-tab-btn {
+            color: #64748b;
+        }
+
+        html.light .board-tab-btn:hover {
+            color: #0f172a;
+        }
+
+        .board-tab-btn.is-active-concept {
+            background: linear-gradient(to right, rgba(217, 70, 239, 0.22), rgba(6, 182, 212, 0.22));
+            color: #f0abfc;
+            border-color: rgba(217, 70, 239, 0.5);
+            font-weight: 600;
+        }
+
+        html.light .board-tab-btn.is-active-concept {
+            background: linear-gradient(to right, rgba(217, 70, 239, 0.14), rgba(6, 182, 212, 0.14));
+            color: #a21caf;
+            border-color: rgba(192, 38, 211, 0.45);
+        }
+
+        .board-tab-btn.is-active-industry {
+            background: linear-gradient(to right, rgba(99, 102, 241, 0.25), rgba(6, 182, 212, 0.2));
+            color: #a5b4fc;
+            border-color: rgba(99, 102, 241, 0.55);
+            font-weight: 600;
+        }
+
+        html.light .board-tab-btn.is-active-industry {
+            background: linear-gradient(to right, rgba(99, 102, 241, 0.14), rgba(6, 182, 212, 0.14));
+            color: #4338ca;
+            border-color: rgba(99, 102, 241, 0.45);
+        }
+
         /* ==================== 行业板块列表 护眼与质感配色体系 ==================== */
         .industry-grid-layout {
             display: grid;
@@ -2976,20 +3044,29 @@
                         <!-- 板块信息 (占 1/2 of 2/3) -->
                         <div
                             class="flex flex-col border-b md:border-b-0 md:border-r border-slate-800/80 pb-4 md:pb-0 md:pr-2">
-                            <!-- 顶部标题与筛选排序工具栏 -->
+                            <!-- 顶部标题与筛选排序工具栏 (支持 概念板块 / 行业板块 切换，默认概念板块) -->
                             <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-2.5">
-                                <div class="flex items-center space-x-2">
-                                    <h4 class="text-sm font-semibold text-slate-200 flex items-center">
-                                        <i data-lucide="layers" class="w-4 h-4 mr-1.5 text-indigo-400"></i>行业板块
-                                    </h4>
+                                <div class="flex items-center space-x-1.5 flex-wrap gap-y-1">
+                                    <div class="board-tab-switcher" role="tablist" aria-label="板块类型切换">
+                                        <button type="button" id="board-tab-concept" role="tab" aria-selected="true"
+                                            onclick="switchDashboardBoardTab('concept')"
+                                            class="board-tab-btn is-active-concept">
+                                            <i data-lucide="sparkles" class="w-3.5 h-3.5 mr-1 text-fuchsia-400"></i>概念板块
+                                        </button>
+                                        <button type="button" id="board-tab-industry" role="tab" aria-selected="false"
+                                            onclick="switchDashboardBoardTab('industry')"
+                                            class="board-tab-btn">
+                                            <i data-lucide="layers" class="w-3.5 h-3.5 mr-1 text-indigo-400"></i>行业板块
+                                        </button>
+                                    </div>
                                     <span id="industry-total-badge"
-                                        class="px-1.5 py-0.2 rounded text-[10px] font-mono bg-indigo-950/80 text-indigo-300 border border-indigo-800/70"
-                                        title="全部行业板块数量">全部 128</span>
-                                    <button type="button" onclick="openSectorFlowTrendModal()"
-                                        class="inline-flex items-center space-x-1 px-2 py-0.5 rounded text-[11px] font-medium bg-gradient-to-r from-rose-500/15 to-indigo-500/15 hover:from-rose-500/25 hover:to-indigo-500/25 text-rose-400 hover:text-rose-300 border border-rose-500/30 hover:border-rose-500/60 transition cursor-pointer ml-1 select-none shadow-sm"
-                                        title="点击查看全天行业板块资金流向动态走势图">
+                                        class="px-1.5 py-0.2 rounded text-[10px] font-mono bg-fuchsia-950/80 text-fuchsia-300 border border-fuchsia-800/70"
+                                        title="当前板块总数量">全部 --</span>
+                                    <button type="button" id="board-flow-trend-btn" onclick="openActiveBoardFlowTrendModal()"
+                                        class="inline-flex items-center space-x-1 px-2 py-0.5 rounded text-[11px] font-medium bg-gradient-to-r from-rose-500/15 to-indigo-500/15 hover:from-rose-500/25 hover:to-indigo-500/25 text-rose-400 hover:text-rose-300 border border-rose-500/30 hover:border-rose-500/60 transition cursor-pointer select-none shadow-sm"
+                                        title="点击查看全天板块资金流向动态走势图">
                                         <i data-lucide="trending-up" class="w-3.5 h-3.5 mr-0.5 text-rose-400"></i>
-                                        <span>板块资金走势</span>
+                                        <span id="board-flow-btn-label">概念资金走势</span>
                                     </button>
                                 </div>
 
@@ -2997,7 +3074,7 @@
                                     <!-- 板块搜索框 -->
                                     <div class="relative">
                                         <input type="text" id="industry-search-input"
-                                            oninput="onIndustrySearch(this.value)" placeholder="搜索板块/代码..."
+                                            oninput="onIndustrySearch(this.value)" placeholder="搜索概念/代码..."
                                             class="w-24 sm:w-28 bg-slate-900/90 border border-slate-700/80 rounded-lg px-2 py-0.5 text-[11px] text-slate-200 placeholder-slate-500 focus:outline-none focus:border-cyan-400 font-sans">
                                     </div>
 
@@ -3021,7 +3098,7 @@
                                             <span>#</span>
                                         </div>
                                         <div class="flex items-center">
-                                            <span>板块名称</span>
+                                            <span id="board-name-col-header">概念名称</span>
                                         </div>
                                         <div class="flex items-center">
                                             <span>代码</span>
@@ -19712,27 +19789,51 @@
                         }
                     }
 
-                    // 5. Leading Industries & Sector Stocks
+                    // 5. Leading Industries & Concept Sectors (Unified Tabbed View, default: 概念板块)
                     if (d.industries && d.industries.length > 0) {
                         window.ALL_INDUSTRIES = d.industries;
                         window.CURRENT_INDUSTRY_CODE = window.CURRENT_INDUSTRY_CODE || d.industries[0].code;
-                        renderIndustryList(d.industries);
                         renderRealtimeHotSectors(d.industries);
+                    }
+                    if (d.concepts && d.concepts.length > 0) {
+                        window.ALL_CONCEPTS = d.concepts;
+                        window.CURRENT_CONCEPT_CODE = window.CURRENT_CONCEPT_CODE || d.concepts[0].code;
+                    }
 
-                        const activeInd = d.industries.find(x => x.code === window.CURRENT_INDUSTRY_CODE) || d.industries[0];
-                        if (activeInd.stocks && activeInd.stocks.length > 0) {
-                            window.CURRENT_SECTOR_STOCKS_DATA = activeInd.stocks;
-                            window.CURRENT_SECTOR_NAME = activeInd.name;
+                    const activeTab = window.ACTIVE_BOARD_TAB || 'concept';
+                    const activeBoards = (activeTab === 'concept')
+                        ? (window.ALL_CONCEPTS || [])
+                        : (window.ALL_INDUSTRIES || []);
+
+                    if (activeBoards.length > 0) {
+                        renderIndustryList(activeBoards);
+                        const savedCode = (activeTab === 'concept') ? window.CURRENT_CONCEPT_CODE : window.CURRENT_INDUSTRY_CODE;
+                        const activeBoard = activeBoards.find(x => x.code === savedCode) || activeBoards[0];
+                        if (activeTab === 'concept') {
+                            window.CURRENT_CONCEPT_CODE = activeBoard.code;
+                        } else {
+                            window.CURRENT_INDUSTRY_CODE = activeBoard.code;
+                        }
+                        window.CURRENT_ACTIVE_BOARD_CODE = activeBoard.code;
+
+                        if (activeBoard.stocks && activeBoard.stocks.length > 0 && window.CURRENT_SECTOR_CODE !== activeBoard.code) {
+                            window.CURRENT_SECTOR_CODE = activeBoard.code;
+                            window.CURRENT_SECTOR_STOCKS_DATA = activeBoard.stocks;
+                            window.CURRENT_SECTOR_NAME = activeBoard.name;
+                            applySectorStocksSortAndRender();
+                        } else if (activeBoard.stocks && activeBoard.stocks.length > 0 && (!window.CURRENT_SECTOR_STOCKS_DATA || window.CURRENT_SECTOR_STOCKS_DATA.length === 0)) {
+                            window.CURRENT_SECTOR_CODE = activeBoard.code;
+                            window.CURRENT_SECTOR_STOCKS_DATA = activeBoard.stocks;
+                            window.CURRENT_SECTOR_NAME = activeBoard.name;
                             applySectorStocksSortAndRender();
                         } else {
-                            loadSectorStocks(activeInd.code, activeInd.name, true);
+                            loadSectorStocks(activeBoard.code, activeBoard.name, true);
                         }
-                    } else if (window.ALL_INDUSTRIES && window.ALL_INDUSTRIES.length > 0) {
-                        renderIndustryList(window.ALL_INDUSTRIES);
                     } else {
                         const indEl = document.getElementById('industry-list');
                         if (indEl && (!indEl.children || indEl.children.length === 0)) {
-                            indEl.innerHTML = '<div class="py-12 text-center text-slate-500 text-xs flex flex-col items-center justify-center space-y-2"><i data-lucide="loader-2" class="w-5 h-5 animate-spin text-indigo-400"></i><span>正在连接实时行情源同步行业板块...</span></div>';
+                            const label = activeTab === 'concept' ? '概念板块' : '行业板块';
+                            indEl.innerHTML = `<div class="py-12 text-center text-slate-500 text-xs flex flex-col items-center justify-center space-y-2"><i data-lucide="loader-2" class="w-5 h-5 animate-spin text-fuchsia-400"></i><span>正在连接实时行情源同步${label}...</span></div>`;
                             if (window.lucide) lucide.createIcons();
                         }
                     }
@@ -19741,6 +19842,101 @@
                 console.error('Failed to load dashboard data:', e);
             }
         }
+
+        // 当前仪表盘激活的板块标签：'concept' (概念板块，默认) | 'industry' (行业板块)
+        window.ACTIVE_BOARD_TAB = window.ACTIVE_BOARD_TAB || 'concept';
+
+        function getActiveBoardList() {
+            return (window.ACTIVE_BOARD_TAB === 'industry')
+                ? (window.ALL_INDUSTRIES || [])
+                : (window.ALL_CONCEPTS || []);
+        }
+
+        function getActiveBoardCode() {
+            return (window.ACTIVE_BOARD_TAB === 'industry')
+                ? window.CURRENT_INDUSTRY_CODE
+                : window.CURRENT_CONCEPT_CODE;
+        }
+
+        function setActiveBoardCode(code) {
+            if (window.ACTIVE_BOARD_TAB === 'industry') {
+                window.CURRENT_INDUSTRY_CODE = code;
+            } else {
+                window.CURRENT_CONCEPT_CODE = code;
+            }
+            window.CURRENT_ACTIVE_BOARD_CODE = code;
+        }
+
+        function switchDashboardBoardTab(tab) {
+            const target = (tab === 'industry') ? 'industry' : 'concept';
+            if (window.ACTIVE_BOARD_TAB === target) return;
+            window.ACTIVE_BOARD_TAB = target;
+
+            const isConcept = (target === 'concept');
+            const tabConcept = document.getElementById('board-tab-concept');
+            const tabIndustry = document.getElementById('board-tab-industry');
+            if (tabConcept) {
+                tabConcept.className = isConcept ? 'board-tab-btn is-active-concept' : 'board-tab-btn';
+                tabConcept.setAttribute('aria-selected', isConcept ? 'true' : 'false');
+            }
+            if (tabIndustry) {
+                tabIndustry.className = !isConcept ? 'board-tab-btn is-active-industry' : 'board-tab-btn';
+                tabIndustry.setAttribute('aria-selected', !isConcept ? 'true' : 'false');
+            }
+
+            const badgeEl = document.getElementById('industry-total-badge');
+            if (badgeEl) {
+                badgeEl.className = isConcept
+                    ? 'px-1.5 py-0.2 rounded text-[10px] font-mono bg-fuchsia-950/80 text-fuchsia-300 border border-fuchsia-800/70'
+                    : 'px-1.5 py-0.2 rounded text-[10px] font-mono bg-indigo-950/80 text-indigo-300 border border-indigo-800/70';
+            }
+
+            const flowLbl = document.getElementById('board-flow-btn-label');
+            if (flowLbl) flowLbl.textContent = isConcept ? '概念资金走势' : '行业资金走势';
+
+            const nameHeader = document.getElementById('board-name-col-header');
+            if (nameHeader) nameHeader.textContent = isConcept ? '概念名称' : '板块名称';
+
+            const searchInput = document.getElementById('industry-search-input');
+            if (searchInput) {
+                searchInput.value = '';
+                searchInput.placeholder = isConcept ? '搜索概念/代码...' : '搜索板块/代码...';
+            }
+            currentIndustrySearchKeyword = '';
+
+            const boards = getActiveBoardList();
+            if (boards.length > 0) {
+                const curCode = getActiveBoardCode();
+                const activeBoard = boards.find(x => x.code === curCode) || boards[0];
+                setActiveBoardCode(activeBoard.code);
+                renderIndustryList(boards);
+                window.CURRENT_SECTOR_CODE = activeBoard.code;
+                window.CURRENT_SECTOR_NAME = activeBoard.name;
+                if (activeBoard.stocks && activeBoard.stocks.length > 0) {
+                    window.CURRENT_SECTOR_STOCKS_DATA = activeBoard.stocks;
+                    applySectorStocksSortAndRender();
+                } else {
+                    loadSectorStocks(activeBoard.code, activeBoard.name, false);
+                }
+            } else {
+                const indEl = document.getElementById('industry-list');
+                if (indEl) {
+                    indEl.innerHTML = `<div class="py-12 text-center text-slate-500 text-xs flex flex-col items-center justify-center space-y-2"><i data-lucide="loader-2" class="w-5 h-5 animate-spin ${isConcept ? 'text-fuchsia-400' : 'text-indigo-400'}"></i><span>正在加载${isConcept ? '概念板块' : '行业板块'}...</span></div>`;
+                    if (window.lucide) lucide.createIcons();
+                }
+                loadDashboardData();
+            }
+        }
+        window.switchDashboardBoardTab = switchDashboardBoardTab;
+
+        function openActiveBoardFlowTrendModal() {
+            if (window.ACTIVE_BOARD_TAB === 'concept') {
+                openConceptFlowTrendModal();
+            } else {
+                openSectorFlowTrendModal();
+            }
+        }
+        window.openActiveBoardFlowTrendModal = openActiveBoardFlowTrendModal;
 
         let currentIndustrySortField = 'change_pct'; // 'change_pct', 'net_inflow_yi', 'net_inflow_3d_yi', 'net_inflow_5d_yi'
         let currentIndustrySortAsc = false; // false = 降序 (高到低), true = 升序 (低到高)
@@ -19758,8 +19954,9 @@
                 currentIndustrySortAsc = !currentIndustrySortAsc;
             }
             updateIndustrySortUI();
-            if (window.ALL_INDUSTRIES) {
-                renderIndustryList(window.ALL_INDUSTRIES);
+            const boards = getActiveBoardList();
+            if (boards.length > 0) {
+                renderIndustryList(boards);
             }
         }
 
@@ -19808,15 +20005,18 @@
 
         function onIndustrySearch(kw) {
             currentIndustrySearchKeyword = (kw || '').trim().toLowerCase();
-            if (window.ALL_INDUSTRIES) {
-                renderIndustryList(window.ALL_INDUSTRIES);
+            const boards = getActiveBoardList();
+            if (boards.length > 0) {
+                renderIndustryList(boards);
             }
         }
 
         function selectIndustry(code, name) {
-            window.CURRENT_INDUSTRY_CODE = code;
-            if (window.ALL_INDUSTRIES) {
-                renderIndustryList(window.ALL_INDUSTRIES);
+            setActiveBoardCode(code);
+            window.CURRENT_SECTOR_CODE = code;
+            const boards = getActiveBoardList();
+            if (boards.length > 0) {
+                renderIndustryList(boards);
             }
             loadSectorStocks(code, name, false);
         }
@@ -19854,14 +20054,19 @@
             }
 
             if (list.length === 0) {
-                indEl.innerHTML = `<div class="py-8 text-center text-slate-500 text-xs">未找到匹配的板块</div>`;
+                const emptyLabel = window.ACTIVE_BOARD_TAB === 'concept' ? '概念板块' : '行业板块';
+                indEl.innerHTML = `<div class="py-8 text-center text-slate-500 text-xs">未找到匹配的${emptyLabel}</div>`;
                 return;
             }
 
+            const activeBoardCode = getActiveBoardCode();
+            const fallbackCodeTag = window.ACTIVE_BOARD_TAB === 'concept' ? 'GN' : 'HY';
+
             // 4. 一行一个板块 单行紧凑高密度呈现 (含独立代码、当日/3日/5日净流入 与护眼配色)
             indEl.innerHTML = list.map((ind, idx) => {
-                const isActive = (ind.code === window.CURRENT_INDUSTRY_CODE) || (!window.CURRENT_INDUSTRY_CODE && idx === 0);
+                const isActive = (ind.code === activeBoardCode) || (!activeBoardCode && idx === 0);
                 const activeClass = isActive ? 'is-active' : '';
+                const safeName = String(ind.name || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
 
                 const chgVal = Number(ind.change_pct ?? 0);
                 const isUp = chgVal >= 0;
@@ -19897,7 +20102,7 @@
                 else if (idx === 2) rankBadgeClass = 'text-amber-700 font-bold';
 
                 return `
-                <div onclick="selectIndustry('${ind.code || ''}', '${ind.name}')" 
+                <div onclick="selectIndustry('${ind.code || ''}', '${safeName}')" 
                      class="${activeClass} industry-row industry-grid-layout px-1.5 py-1.5 text-xs select-none group cursor-pointer">
                     <!-- 1. 序号 -->
                     <div class="flex items-center justify-start">
@@ -19909,7 +20114,7 @@
                     </div>
                     <!-- 3. 代码 -->
                     <div class="flex items-center">
-                        <span class="text-[10px] font-mono ind-code px-1 py-0.2 rounded">${ind.code || 'HY'}</span>
+                        <span class="text-[10px] font-mono ind-code px-1 py-0.2 rounded">${ind.code || fallbackCodeTag}</span>
                     </div>
                     <!-- 4. 涨跌幅 -->
                     <div class="text-right">
@@ -19929,8 +20134,8 @@
                     </div>
                     <!-- 8. 操作 (靠右布局并使用紧凑 px-1 space-x-0.5，确保与5日净保持安全间隙) -->
                     <div class="flex items-center justify-end space-x-0.5 whitespace-nowrap" onclick="event.stopPropagation()">
-                        <a href="/#chanlun?code=${ind.code || ''}" target="_blank" rel="noopener noreferrer" onclick="openChanlunKline('${ind.code || ''}', '${ind.name}', event)" class="btn-chanlun px-1 py-0.5 rounded text-[10px] font-medium transition cursor-pointer whitespace-nowrap no-underline inline-block text-center shrink-0" title="在新的标签页中打开【${ind.name}】(${ind.code || ''}) 缠论K线">缠论</a>
-                        <button onclick="openKlineModal('${ind.code || ''}', '${ind.name}')" class="btn-kline px-1 py-0.5 rounded text-[10px] font-medium transition cursor-pointer whitespace-nowrap shrink-0" title="点击查看【${ind.name}】(${ind.code || ''}) 板块K线行情">K线</button>
+                        <a href="/#chanlun?code=${ind.code || ''}" target="_blank" rel="noopener noreferrer" onclick="openChanlunKline('${ind.code || ''}', '${safeName}', event)" class="btn-chanlun px-1 py-0.5 rounded text-[10px] font-medium transition cursor-pointer whitespace-nowrap no-underline inline-block text-center shrink-0" title="在新的标签页中打开【${ind.name}】(${ind.code || ''}) 缠论K线">缠论</a>
+                        <button onclick="openKlineModal('${ind.code || ''}', '${safeName}')" class="btn-kline px-1 py-0.5 rounded text-[10px] font-medium transition cursor-pointer whitespace-nowrap shrink-0" title="点击查看【${ind.name}】(${ind.code || ''}) 板块K线行情">K线</button>
                         <button onclick="quickBacktest('${ind.code || ''}')" class="btn-bt px-1 py-0.5 rounded text-[10px] font-medium transition cursor-pointer whitespace-nowrap shrink-0" title="对${ind.name}执行回测">回测</button>
                     </div>
                 </div>
@@ -20183,12 +20388,13 @@
             const countEl = document.getElementById('sector-stocks-count');
             const tableEl = document.getElementById('sector-stocks-table');
             if (titleEl) titleEl.textContent = `【${name}】核心成分股`;
+            window.CURRENT_SECTOR_CODE = code;
 
             if (!isBackground) {
                 if (countEl) countEl.textContent = `正在刷新...`;
                 if (tableEl) {
                     tableEl.innerHTML = `<tr><td colspan="12" class="py-8 text-center text-slate-500 text-xs"><i data-lucide="loader-2" class="w-3.5 h-3.5 animate-spin inline mr-1.5 text-cyan-400"></i>正在读取【${name}】成分股真实行情...</td></tr>`;
-                    lucide.createIcons();
+                    if (window.lucide) lucide.createIcons();
                 }
             }
 
@@ -20196,6 +20402,10 @@
                 const resp = await fetch(`/api/quotes/board_stocks?board_code=${encodeURIComponent(code)}&count=30`);
                 if (resp.ok) {
                     const json = await resp.json();
+                    // 防止快速切换板块/标签时旧请求回写覆盖当前激活板块
+                    if (window.CURRENT_ACTIVE_BOARD_CODE && window.CURRENT_ACTIVE_BOARD_CODE !== code) {
+                        return;
+                    }
                     const stocks = json.data || [];
                     window.CURRENT_SECTOR_STOCKS_DATA = stocks;
                     window.CURRENT_SECTOR_NAME = name;
@@ -29820,6 +30030,9 @@ window.renderTsChanlunDiagnosis = function(pane, cleanCode, sName, data) {
             } else if (side === 'sector') {
                 chartInstance = window.sectorChanlunChart;
                 d = window._sectorChanlunData;
+            } else if (side === 'concept') {
+                chartInstance = window.conceptChanlunChart;
+                d = window._conceptChanlunData;
             }
             if (!chartInstance || !d) return;
             try {
@@ -31226,9 +31439,9 @@ window.renderTsChanlunDiagnosis = function(pane, cleanCode, sName, data) {
             let defaultZoomStart = Math.max(0, 100 - (100 / (n_bars || 1)) * 110);
             let defaultZoomEnd = 100;
 
-            if (side === 'sector' && n_bars > 0) {
-                // 行业核心成分股缠论窗口：判断当前主图周期
-                const pStr = window._sectorChanlunPeriods || 'MONTH,WEEK,DAY';
+            if ((side === 'sector' || side === 'concept') && n_bars > 0) {
+                // 行业/概念核心成分股缠论窗口：判断当前主图周期
+                const pStr = (side === 'concept' ? window._conceptChanlunPeriods : window._sectorChanlunPeriods) || 'MONTH,WEEK,DAY';
                 const pList = pStr.split(',').map(s => s.trim().toUpperCase());
                 const lowestP = pList[pList.length - 1];
                 const isMinute = /^\d+F$/.test(lowestP);
@@ -31702,8 +31915,8 @@ window.renderTsChanlunDiagnosis = function(pane, cleanCode, sName, data) {
                     }
                 },
                 grid: [
-                    { left: (side === 'sector' ? 38 : 52), right: (side === 'sector' ? 28 : 48), top: (side === 'sector' ? 28 : 38), bottom: isSubNone ? 28 : '24%' },
-                    { left: (side === 'sector' ? 38 : 52), right: (side === 'sector' ? 28 : 48), height: isSubNone ? 0 : '14%', bottom: 25, show: !isSubNone }
+                    { left: ((side === 'sector' || side === 'concept') ? 38 : 52), right: ((side === 'sector' || side === 'concept') ? 28 : 48), top: ((side === 'sector' || side === 'concept') ? 28 : 38), bottom: isSubNone ? 28 : '24%' },
+                    { left: ((side === 'sector' || side === 'concept') ? 38 : 52), right: ((side === 'sector' || side === 'concept') ? 28 : 48), height: isSubNone ? 0 : '14%', bottom: 25, show: !isSubNone }
                 ],
                 xAxis: [
                     {
@@ -31862,6 +32075,8 @@ window.renderTsChanlunDiagnosis = function(pane, cleanCode, sName, data) {
                 titleElId = 'cl-chart-title-text-w4';
             } else if (side === 'sector') {
                 titleElId = 'sector-cl-title-text';
+            } else if (side === 'concept') {
+                titleElId = 'concept-cl-title-text';
             }
 
             const priceEl = document.getElementById(titleElId + '-price');
@@ -31919,6 +32134,12 @@ window.renderTsChanlunDiagnosis = function(pane, cleanCode, sName, data) {
                 patternElId = 'sector-cl-pattern-overlay';
                 periodLabel = window._sectorChanlunPeriods || '月·周·日';
                 instanceProp = 'sectorChanlunChart';
+            } else if (side === 'concept') {
+                domId = 'concept-chanlun-echart';
+                titleElId = 'concept-cl-title-text';
+                patternElId = 'concept-cl-pattern-overlay';
+                periodLabel = window._conceptChanlunPeriods || '月·周·日';
+                instanceProp = 'conceptChanlunChart';
             }
 
             const chartDom = document.getElementById(domId);
@@ -32066,7 +32287,7 @@ window.renderTsChanlunDiagnosis = function(pane, cleanCode, sName, data) {
             }
 
             let prevDataZoom = customPrevZoom;
-            const targetCurrentCode = (side === 'sector') ? window._currentSectorStockCode : _clCurrentCode;
+            const targetCurrentCode = (side === 'sector') ? window._currentSectorStockCode : ((side === 'concept') ? window._currentConceptStockCode : _clCurrentCode);
             if (window._clResetZoomToLatest || window._clForceAlignLatestBar) {
                 // 历史回溯跳转时：重置缩放视图，确保所有窗口最右侧最新K线全部对齐跳转至该日期！
                 prevDataZoom = null;
@@ -32240,6 +32461,7 @@ window.renderTsChanlunDiagnosis = function(pane, cleanCode, sName, data) {
             else if (side === 'right' || side === 'w3') overlayId = 'cl-loading-overlay-right';
             else if (side === 'w4') overlayId = 'cl-loading-overlay-w4';
             else if (side === 'sector') overlayId = 'sector-cl-loading-overlay';
+            else if (side === 'concept') overlayId = 'concept-cl-loading-overlay';
             if (overlayId) {
                 const ov = document.getElementById(overlayId);
                 if (ov) ov.style.display = 'none';
@@ -32261,11 +32483,12 @@ window.renderTsChanlunDiagnosis = function(pane, cleanCode, sName, data) {
             else if (side === 'right' || side === 'w3') window._clRightCachedData = d;
             else if (side === 'w4') window._clW4CachedData = d;
             else if (side === 'sector') window._sectorChanlunData = d;
+            else if (side === 'concept') window._conceptChanlunData = d;
         }
 
         function renderChanlunChart(d, force = false) {
             if (!d || force) {
-                ['chanlunChart', 'chanlunChartW2', 'chanlunChartRight', 'chanlunChartW4', 'sectorChanlunChart'].forEach(p => {
+                ['chanlunChart', 'chanlunChartW2', 'chanlunChartRight', 'chanlunChartW4', 'sectorChanlunChart', 'conceptChanlunChart'].forEach(p => {
                     if (window[p]) window[p]._clLastDataSig = null;
                 });
             }
@@ -35802,13 +36025,57 @@ async function openSectorFlowTrendModal() {
 }
 window.openSectorFlowTrendModal = openSectorFlowTrendModal;
 
+async function openConceptFlowTrendModal() {
+    const prevMode = _sfMode;
+    _sfMode = 'concept';
+
+    const titleEl = document.getElementById('sf-modal-title');
+    const badgeEl = document.getElementById('sf-modal-badge');
+    const filterAllBtn = document.getElementById('sf-filter-all');
+    if (titleEl) titleEl.textContent = '概念板块资金走势动态图';
+    if (badgeEl) badgeEl.textContent = '全天分钟级概念净流入走势';
+    if (filterAllBtn) filterAllBtn.textContent = '核心概念';
+
+    if (prevMode !== 'concept') {
+        _sfData = null;
+    }
+
+    const modal = document.getElementById('sector-flow-modal');
+    if (!modal) return;
+    modal.style.display = 'flex';
+    modal.classList.remove('hidden');
+    document.body.style.overflow = 'hidden';
+    if (window.lucide) lucide.createIcons();
+
+    setupSectorFlowCanvasEvents();
+
+    const loadingEl = document.getElementById('sector-flow-loading');
+    if (!_sfData && loadingEl) {
+        loadingEl.classList.remove('hidden');
+    }
+
+    requestAnimationFrame(async () => {
+        initSectorFlowCanvas();
+        if (!_sfData) {
+            await loadSectorFlowData(false);
+        } else {
+            drawSectorFlowChart();
+        }
+        if (loadingEl) loadingEl.classList.add('hidden');
+        startSectorFlowAutoRefresh();
+    });
+}
+window.openConceptFlowTrendModal = openConceptFlowTrendModal;
+
 async function openConstituentFlowTrendModal(boardCode = null, boardName = null) {
     if (!boardCode) {
-        boardCode = window.CURRENT_INDUSTRY_CODE || '';
+        const isConcept = (window.ACTIVE_BOARD_TAB === 'concept');
+        boardCode = window.CURRENT_ACTIVE_BOARD_CODE || (isConcept ? window.CURRENT_CONCEPT_CODE : window.CURRENT_INDUSTRY_CODE) || '';
         boardName = window.CURRENT_SECTOR_NAME || '';
-        if (!boardCode && window.ALL_INDUSTRIES && window.ALL_INDUSTRIES.length > 0) {
-            boardCode = window.ALL_INDUSTRIES[0].code;
-            boardName = window.ALL_INDUSTRIES[0].name;
+        const fallbackList = isConcept ? window.ALL_CONCEPTS : window.ALL_INDUSTRIES;
+        if (!boardCode && fallbackList && fallbackList.length > 0) {
+            boardCode = fallbackList[0].code;
+            boardName = fallbackList[0].name;
         }
     }
     if (!boardCode) boardCode = '881319';
@@ -35900,8 +36167,10 @@ async function loadSectorFlowData(force = false, silent = false) {
             const bCode = _sfActiveBoardCode || window.CURRENT_INDUSTRY_CODE || '881319';
             const bName = _sfActiveBoardName || window.CURRENT_SECTOR_NAME || '当前板块';
             apiUrl = `/api/fundflow/constituents_intraday?board_code=${encodeURIComponent(bCode)}&board_name=${encodeURIComponent(bName)}&limit=26${force ? '&force_refresh=true' : ''}`;
+        } else if (_sfMode === 'concept') {
+            apiUrl = `/api/fundflow/sectors_intraday?board_type=GN&limit=26${force ? '&force_refresh=true' : ''}`;
         } else {
-            apiUrl = `/api/fundflow/sectors_intraday?limit=26${force ? '&force_refresh=true' : ''}`;
+            apiUrl = `/api/fundflow/sectors_intraday?board_type=HY&limit=26${force ? '&force_refresh=true' : ''}`;
         }
 
         const resp = await fetch(apiUrl);

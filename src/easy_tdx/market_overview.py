@@ -24,6 +24,12 @@ _SUMMARY_DISK_CACHE = os.path.join(_CACHE_DIR, "market_summary_latest.json")
 _INDUSTRIES_CACHE: tuple[float, list[dict[str, Any]]] | None = None
 _IND_CACHE_LOCK = threading.Lock()
 
+# 概念板块缓存：(timestamp, is_full_ranking, concepts_list)
+_CONCEPTS_CACHE: tuple[float, bool, list[dict[str, Any]]] | None = None
+_CONCEPT_CACHE_LOCK = threading.Lock()
+_CONCEPT_REFRESHING = False
+_CONCEPT_REFRESH_LOCK = threading.Lock()
+
 _BOARD_MEMBERS_CACHE: dict[str, tuple[float, list[dict[str, Any]]]] = {}
 _BOARD_CACHE_LOCK = threading.Lock()
 
@@ -31,6 +37,10 @@ _BOARD_CACHE_LOCK = threading.Lock()
 # ── MAC client singleton (for board/industry ranking APIs) ────────────
 _MAC_CLIENT = None
 _MAC_LOCK = threading.Lock()
+
+# Dedicated MAC client for background concept board ranking (prevents socket contention with _MAC_CLIENT)
+_CONCEPT_MAC_CLIENT = None
+_CONCEPT_MAC_LOCK = threading.Lock()
 
 
 def _get_or_create_mac_client(force_new: bool = False):
@@ -204,6 +214,189 @@ def _fetch_industry_ranking_live(top_n: int = 200) -> list[dict[str, Any]]:
     except Exception as e_quick:
         logger.warning(f"Fallback get_board_list also failed: {e_quick}")
 
+    return []
+
+
+def _get_or_create_concept_mac_client(force_new: bool = False):
+    """Get or create a dedicated MacClient for concept board ranking (isolated from _MAC_CLIENT)."""
+    global _CONCEPT_MAC_CLIENT
+    with _CONCEPT_MAC_LOCK:
+        if not force_new and _CONCEPT_MAC_CLIENT is not None:
+            conn = getattr(_CONCEPT_MAC_CLIENT, "_conn", None)
+            sock = getattr(conn, "_sock", None) if conn else None
+            if sock is not None and getattr(sock, "fileno", lambda: -1)() != -1:
+                return _CONCEPT_MAC_CLIENT
+            try:
+                _CONCEPT_MAC_CLIENT.close()
+            except Exception:
+                pass
+            _CONCEPT_MAC_CLIENT = None
+
+        from easy_tdx.mac.client import MacClient
+        try:
+            _CONCEPT_MAC_CLIENT = MacClient.from_best_host()
+            _CONCEPT_MAC_CLIENT.connect()
+            logger.info("Dedicated MAC client connected for concept ranking")
+        except Exception as e:
+            logger.warning(f"Concept MacClient.from_best_host() failed, trying default: {e}")
+            _CONCEPT_MAC_CLIENT = MacClient()
+            try:
+                _CONCEPT_MAC_CLIENT.connect()
+            except Exception as e2:
+                logger.warning(f"Concept MacClient default connect failed: {e2}")
+                _CONCEPT_MAC_CLIENT = None
+        return _CONCEPT_MAC_CLIENT
+
+
+def _refresh_concepts_full_sync(top_n: int = 350) -> list[dict[str, Any]]:
+    """Synchronously fetch full concept board ranking (including 1d/3d/5d capital inflows) via dedicated MAC client."""
+    global _CONCEPTS_CACHE, _OVERVIEW_CACHE
+    from easy_tdx.mac.enums import BoardType
+
+    concepts: list[dict[str, Any]] = []
+    try:
+        mac = _get_or_create_concept_mac_client()
+        df = mac.get_board_ranking(BoardType.GN, top_n=top_n, sort_by="change_pct", ascending=False) if mac else None
+        if df is not None and not df.empty:
+            concepts = _parse_industry_df(df)
+    except Exception as e:
+        logger.warning(f"Failed to fetch TDX MAC concept ranking: {e}, retrying with fresh connection...")
+        try:
+            mac = _get_or_create_concept_mac_client(force_new=True)
+            if mac:
+                df = mac.get_board_ranking(BoardType.GN, top_n=top_n, sort_by="change_pct", ascending=False)
+                if df is not None and not df.empty:
+                    concepts = _parse_industry_df(df)
+        except Exception as e2:
+            logger.warning(f"Retry fetching TDX MAC concept ranking failed: {e2}")
+
+    if concepts:
+        try:
+            concepts[0]["stocks"] = fetch_board_members(concepts[0]["code"], count=25)
+        except Exception:
+            pass
+        now = time.time()
+        with _CONCEPT_CACHE_LOCK:
+            _CONCEPTS_CACHE = (now, True, concepts)
+        # Patch live overview cache so dashboard polls immediately reflect full 1d/3d/5d concept inflows
+        with _CACHE_LOCK:
+            if _OVERVIEW_CACHE is not None and isinstance(_OVERVIEW_CACHE[1], dict):
+                _OVERVIEW_CACHE[1]["concepts"] = concepts
+        try:
+            if os.path.exists(_SUMMARY_DISK_CACHE):
+                with open(_SUMMARY_DISK_CACHE, "r", encoding="utf-8") as f:
+                    disk_data = json.load(f)
+                if isinstance(disk_data, dict):
+                    disk_data["concepts"] = concepts
+                    with open(_SUMMARY_DISK_CACHE, "w", encoding="utf-8") as f:
+                        json.dump(disk_data, f, ensure_ascii=False, indent=2)
+        except Exception:
+            pass
+    return concepts
+
+
+def _trigger_async_concept_refresh(top_n: int = 350) -> None:
+    """Fire-and-forget background refresh for full concept board ranking (non-blocking SWR)."""
+    global _CONCEPT_REFRESHING
+    with _CONCEPT_REFRESH_LOCK:
+        if _CONCEPT_REFRESHING:
+            return
+        _CONCEPT_REFRESHING = True
+
+    def _task():
+        global _CONCEPT_REFRESHING
+        try:
+            _refresh_concepts_full_sync(top_n=top_n)
+        except Exception as e:
+            logger.debug(f"Background concept ranking refresh error: {e}")
+        finally:
+            with _CONCEPT_REFRESH_LOCK:
+                _CONCEPT_REFRESHING = False
+
+    t = threading.Thread(target=_task, daemon=True, name="ConceptRankingRefresh")
+    t.start()
+
+
+def _fetch_concept_ranking_live(top_n: int = 350) -> list[dict[str, Any]]:
+    """Fetch real-time concept boards (BoardType.GN) with non-blocking SWR caching.
+
+    - Returns full cached concept ranking (with 1d/3d/5d net inflows) immediately if fresh.
+    - If stale or cold-start, returns disk snapshot or instant get_board_list (~80ms) while
+      updating full 1d/3d/5d inflows in a dedicated background thread so dashboard polls stay fast.
+    """
+    global _CONCEPTS_CACHE
+    now = time.time()
+    ttl = 45.0 if is_trading_time() else 120.0
+
+    with _CONCEPT_CACHE_LOCK:
+        if _CONCEPTS_CACHE is not None:
+            ts, is_full, cached_concepts = _CONCEPTS_CACHE
+            if cached_concepts:
+                if is_full and (now - ts < ttl):
+                    return cached_concepts[:top_n]
+                # SWR: return cached list immediately and refresh full ranking in background
+                _trigger_async_concept_refresh(top_n=max(top_n, 350))
+                return cached_concepts[:top_n]
+
+    # Fallback 1: Read from disk snapshot if present (instant load with full 1d/3d/5d inflows)
+    if os.path.exists(_SUMMARY_DISK_CACHE):
+        try:
+            with open(_SUMMARY_DISK_CACHE, "r", encoding="utf-8") as f:
+                disk_data = json.load(f)
+                disk_concepts = disk_data.get("concepts", [])
+                if disk_concepts and len(disk_concepts) > 0:
+                    logger.info("Loaded disk snapshot concepts (%d boards), triggering background refresh", len(disk_concepts))
+                    with _CONCEPT_CACHE_LOCK:
+                        _CONCEPTS_CACHE = (now, False, disk_concepts)
+                    _trigger_async_concept_refresh(top_n=max(top_n, 350))
+                    return disk_concepts[:top_n]
+        except Exception:
+            pass
+
+    # Fallback 2: Ultra-fast single-request board list (~0.08s) + kick off full background inflow ranking
+    from easy_tdx.mac.enums import BoardType
+    try:
+        mac = _get_or_create_mac_client()
+        if mac:
+            b_df = mac.get_board_list(BoardType.GN, count=500)
+            if b_df is not None and not b_df.empty:
+                quick_concepts = []
+                for _, row in b_df.iterrows():
+                    p = float(row.get("price", 0.0))
+                    pc = float(row.get("pre_close", 0.0))
+                    c_pct = round((p - pc) / pc * 100.0, 2) if pc > 0 else 0.0
+                    c_str = f"+{c_pct:.2f}%" if c_pct >= 0 else f"{c_pct:.2f}%"
+                    quick_concepts.append({
+                        "code": str(row.get("code", "")),
+                        "name": str(row.get("name", "")),
+                        "chg": c_str,
+                        "inflow": "--",
+                        "change_pct": c_pct,
+                        "amount_yi": 0.0,
+                        "net_inflow_yi": 0.0,
+                        "net_inflow_3d_yi": 0.0,
+                        "net_inflow_5d_yi": 0.0,
+                        "inflow_1d_str": "--",
+                        "inflow_3d_str": "--",
+                        "inflow_5d_str": "--",
+                        "up_count": 0,
+                        "down_count": 0,
+                        "member_count": 0,
+                    })
+                quick_concepts.sort(key=lambda x: x["change_pct"], reverse=True)
+                if quick_concepts:
+                    try:
+                        quick_concepts[0]["stocks"] = fetch_board_members(quick_concepts[0]["code"], count=25)
+                    except Exception:
+                        pass
+                    with _CONCEPT_CACHE_LOCK:
+                        _CONCEPTS_CACHE = (now, False, quick_concepts)
+                    _trigger_async_concept_refresh(top_n=max(top_n, 350))
+                    return quick_concepts[:top_n]
+    except Exception as e_quick:
+        logger.warning(f"Fallback concept get_board_list failed: {e_quick}")
+
+    _trigger_async_concept_refresh(top_n=max(top_n, 350))
     return []
 
 
@@ -857,6 +1050,21 @@ def _build_market_summary() -> dict[str, Any]:
             except Exception:
                 pass
 
+    # 6. Leading concept sectors (概念板块 BoardType.GN) with non-blocking SWR
+    leading_concepts = _fetch_concept_ranking_live()
+    if not leading_concepts:
+        with _CACHE_LOCK:
+            if _OVERVIEW_CACHE is not None and _OVERVIEW_CACHE[1].get("concepts"):
+                leading_concepts = _OVERVIEW_CACHE[1]["concepts"]
+        if not leading_concepts and os.path.exists(_SUMMARY_DISK_CACHE):
+            try:
+                with open(_SUMMARY_DISK_CACHE, "r", encoding="utf-8") as f:
+                    old_disk = json.load(f)
+                    if old_disk.get("concepts"):
+                        leading_concepts = old_disk["concepts"]
+            except Exception:
+                pass
+
     ret_summary = {
         "status": "success",
         "date": today_str,
@@ -894,7 +1102,8 @@ def _build_market_summary() -> dict[str, Any]:
             "diff_yesterday": diff_yesterday,
             "is_increase": is_increase
         },
-        "industries": leading_industries
+        "industries": leading_industries,
+        "concepts": leading_concepts
     }
     has_valid_quote = any(idx.get("close", 0) > 0 for idx in major_indices)
     if not has_valid_quote:
@@ -905,13 +1114,15 @@ def _build_market_summary() -> dict[str, Any]:
 
     try:
         if has_valid_quote:
-            # Prevent overwriting valid industries on disk with an empty list
-            if not ret_summary.get("industries") and os.path.exists(_SUMMARY_DISK_CACHE):
+            # Prevent overwriting valid industries / concepts on disk with an empty list
+            if (not ret_summary.get("industries") or not ret_summary.get("concepts")) and os.path.exists(_SUMMARY_DISK_CACHE):
                 try:
                     with open(_SUMMARY_DISK_CACHE, "r", encoding="utf-8") as f:
                         old_disk = json.load(f)
-                        if old_disk.get("industries"):
+                        if not ret_summary.get("industries") and old_disk.get("industries"):
                             ret_summary["industries"] = old_disk["industries"]
+                        if not ret_summary.get("concepts") and old_disk.get("concepts"):
+                            ret_summary["concepts"] = old_disk["concepts"]
                 except Exception:
                     pass
             os.makedirs(_CACHE_DIR, exist_ok=True)
@@ -1049,6 +1260,10 @@ def fetch_realtime_market_summary() -> dict[str, Any]:
                 disk_data = json.load(f)
                 if isinstance(disk_data, dict) and disk_data.get("status") == "success":
                     if any(idx.get("close", 0) > 0 for idx in disk_data.get("major_indices", [])):
+                        if not disk_data.get("concepts"):
+                            disk_data["concepts"] = _fetch_concept_ranking_live()
+                        else:
+                            _trigger_async_concept_refresh()
                         with _CACHE_LOCK:
                             _OVERVIEW_CACHE = (now, disk_data)
                         _trigger_async_market_summary_refresh()
@@ -1059,6 +1274,7 @@ def fetch_realtime_market_summary() -> dict[str, Any]:
     # 2. 若首次启动尚无磁盘快照，异步触发计算并先返回极速基准快照 (避免首屏阻塞白屏)
     _trigger_async_market_summary_refresh()
     quick_inds = _fetch_industry_ranking_live(top_n=50)
+    quick_concepts = _fetch_concept_ranking_live(top_n=350)
     baseline_data = {
         "status": "success",
         "date": datetime.date.today().strftime("%Y-%m-%d"),
@@ -1072,6 +1288,7 @@ def fetch_realtime_market_summary() -> dict[str, Any]:
         "limit_stats": {"zt_count": 58, "dt_count": 11, "broken_ratio": "12.5%", "max_consecutive": "4 连板"},
         "turnover": {"total_yi": 16800.0, "diff_yesterday": "-1,756 亿", "is_increase": False},
         "industries": quick_inds,
+        "concepts": quick_concepts,
     }
     with _CACHE_LOCK:
         _OVERVIEW_CACHE = (now, baseline_data)

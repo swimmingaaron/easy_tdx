@@ -649,17 +649,21 @@ def _compute_intraday_flow_series(
 @router.get("/sectors_intraday")
 def get_sectors_intraday_flows(
     limit: int = Query(26, ge=10, le=60, description="板块数量(流入+流出)"),
+    board_type: str = Query("HY", description="板块类型: HY(行业板块) / GN(概念板块)"),
     force_refresh: bool = Query(False, description="是否强制刷新"),
 ) -> Dict[str, Any]:
     """
     全天分钟级板块资金流向走势图数据接口 (09:30~15:00 241个时间节点)
-    返回各主流行业板块从早盘开盘至收盘/当前分钟的累计主力净流入走势曲线 (单位: 亿元)。
+    返回各主流行业板块或概念板块从早盘开盘至收盘/当前分钟的累计主力净流入走势曲线 (单位: 亿元)。
     """
     from concurrent.futures import ThreadPoolExecutor
     from easy_tdx.market_overview import fetch_realtime_market_summary, is_trading_time
 
+    bt = (board_type or "HY").strip().upper()
+    is_concept = bt in ("GN", "CONCEPT")
+
     now_ts = time.time()
-    cache_key = f"intraday_sectors_{limit}"
+    cache_key = f"intraday_sectors_{'gn' if is_concept else 'hy'}_{limit}"
     ttl = 3.0 if is_trading_time() else 60.0
     if not force_refresh and cache_key in _SECTOR_FLOW_CACHE:
         c_time, c_data = _SECTOR_FLOW_CACHE[cache_key]
@@ -670,9 +674,9 @@ def get_sectors_intraday_flows(
     num_points = len(times)
 
     summary = fetch_realtime_market_summary()
-    industries = summary.get("industries", [])
+    industries = summary.get("concepts", []) if is_concept else summary.get("industries", [])
     if not industries:
-        return {"status": "error", "message": "No industry data"}
+        return {"status": "error", "message": "No concept data" if is_concept else "No industry data"}
 
     pos_sectors = [s for s in industries if s.get("net_inflow_yi", 0) > 0]
     neg_sectors = [s for s in industries if s.get("net_inflow_yi", 0) <= 0]
@@ -754,7 +758,7 @@ def get_constituents_intraday_flows(
                 board_name = "半导体"
 
     if not board_name:
-        for ind in industries:
+        for ind in list(industries) + list(summary.get("concepts", [])):
             if str(ind.get("code", "")).strip() == str(board_code).strip():
                 board_name = ind.get("name", "")
                 break
