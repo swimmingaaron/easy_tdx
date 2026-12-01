@@ -31532,10 +31532,18 @@ window.renderTsChanlunDiagnosis = function(pane, cleanCode, sName, data) {
                 }
             }
 
+            // 默认初始显示放大 3 个等级 (每级 ×0.8，三级合计 0.8^3 = 0.512，锚定最新K线右端)
+            if (n_bars > 0) {
+                const origSpan = Math.max(2, defaultZoomEnd - defaultZoomStart);
+                const minDefaultSpan = Math.min(100, (12 / n_bars) * 100);
+                const zoomedSpan = Math.max(minDefaultSpan, origSpan * Math.pow(0.8, 3));
+                defaultZoomStart = Math.max(0, Number((defaultZoomEnd - zoomedSpan).toFixed(2)));
+            }
+
             const shouldResetToLatest = Boolean(window._clResetZoomToLatest || window._clForceAlignLatestBar);
             const finalStart = (() => {
                 if (shouldResetToLatest) {
-                    return Math.max(0, 100 - (100 / (n_bars || 1)) * 110);
+                    return Math.max(0, Number((100 - (100 / (n_bars || 1)) * Math.round(110 * Math.pow(0.8, 3))).toFixed(2)));
                 }
                 if (prevDataZoom && (prevDataZoom.end - prevDataZoom.start) > 2) {
                     const prevBars = (prevDataZoom.end - prevDataZoom.start) / 100 * dates.length;

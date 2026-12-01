@@ -1970,6 +1970,14 @@ function buildChanlunOption(d: ChanlunResonanceResponse, winKey?: 'left' | 'w2' 
     defaultZoomEnd = 100
   }
 
+  // 默认初始显示放大 3 个等级 (每级 ×0.8，三级合计 0.8^3 = 0.512，锚定最新K线右端)
+  if (totalBars > 0) {
+    const origSpan = Math.max(2, defaultZoomEnd - defaultZoomStart)
+    const minDefaultSpan = Math.min(100, (12 / totalBars) * 100)
+    const zoomedSpan = Math.max(minDefaultSpan, origSpan * Math.pow(0.8, 3))
+    defaultZoomStart = Math.max(0, Number((defaultZoomEnd - zoomedSpan).toFixed(2)))
+  }
+
   let visMinL = Infinity
   let visMaxH = -Infinity
   const sIdx = Math.max(0, Math.floor((defaultZoomStart / 100) * totalBars))
