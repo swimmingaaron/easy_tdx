@@ -19444,6 +19444,9 @@
                 _bgAutoRefresh = inSession; // 交易时间内默认开启，其他时间默认关闭
                 window._bgAutoRefresh = _bgAutoRefresh;
                 updateBgRefreshSwitchUI();
+                if (typeof syncChanlunW2PeriodForTradingSession === 'function') {
+                    syncChanlunW2PeriodForTradingSession(inSession);
+                }
             }
             const badgeEl = document.getElementById('dashboard-status-badge');
             const pulseDot = document.getElementById('dashboard-pulse-dot');
@@ -27724,9 +27727,16 @@ window.renderTsChanlunDiagnosis = function(pane, cleanCode, sName, data) {
         if (_initUrlCode) {
             syncChanlunTargetUI(_initUrlCode, _initUrlName);
         }
+        function getDefaultChanlunW2Periods(forceInSession = null) {
+            const inSession = (forceInSession !== null)
+                ? !!forceInSession
+                : (typeof isTradeSession === 'function' && isTradeSession());
+            return inSession ? '30F,5F,1F' : 'SEASON,MONTH,WEEK';
+        }
         let _clWindowMode = 'quad'; // 'quad' (四窗口) | 'dual' (双窗口) | 'single' (单窗口全屏)
         let _clLeftPeriods = 'MONTH,WEEK,DAY';      // 窗口 1: 月·周·日
-        let _clW2Periods = 'SEASON,MONTH,WEEK';   // 窗口 2: 季·月·周
+        let _clW2Periods = getDefaultChanlunW2Periods(); // 窗口 2: 交易时间默认 30F·5F·1F (超短)，非交易时间 季·月·周
+        let _clW2UserOverridden = false;
         let _clRightPeriods = 'WEEK,DAY,30F';      // 窗口 3: 周·日·30F
         let _clW4Periods = 'DAY,30F,5F';          // 窗口 4: 日·30F·5F
         let _clPeriods = 'MONTH,WEEK,DAY';
@@ -27914,6 +27924,7 @@ window.renderTsChanlunDiagnosis = function(pane, cleanCode, sName, data) {
                 if (sPreset) sPreset.value = presetStr;
             } else if (target === 'w2') {
                 _clW2Periods = presetStr;
+                _clW2UserOverridden = true;
                 const pEl = document.getElementById('cl-pill-w2');
                 if (pEl) pEl.innerHTML = formatChanlunPresetPillText(2, presetStr);
                 const sPreset = document.getElementById('cl-select-preset-w2');
@@ -28066,8 +28077,35 @@ window.renderTsChanlunDiagnosis = function(pane, cleanCode, sName, data) {
             }
         }
 
+        function syncChanlunW2PeriodForTradingSession(inSession) {
+            _clW2UserOverridden = false;
+            const targetPreset = getDefaultChanlunW2Periods(inSession);
+            if (_clW2Periods === targetPreset) return;
+            _clW2Periods = targetPreset;
+            const pEl = document.getElementById('cl-pill-w2');
+            if (pEl) pEl.innerHTML = formatChanlunPresetPillText(2, _clW2Periods);
+            const sPreset = document.getElementById('cl-select-preset-w2');
+            if (sPreset) sPreset.value = _clW2Periods;
+            if (typeof _clWindowCustomCounts === 'object' && _clWindowCustomCounts) {
+                _clWindowCustomCounts['w2'] = 400;
+            }
+            if (typeof updateWindowKlineTierUI === 'function') {
+                updateWindowKlineTierUI('w2');
+            }
+            if (typeof clearClBacktrackCache === 'function') {
+                clearClBacktrackCache();
+            }
+            if (_clHasInitialized && window.currentTab === 'chanlun' && !_clIsBacktracking) {
+                loadChanlunData(false);
+            }
+        }
+        window.syncChanlunW2PeriodForTradingSession = syncChanlunW2PeriodForTradingSession;
+
         async function initChanlun() {
             setChanlunWindowMode('quad');
+            if (!_clW2UserOverridden) {
+                _clW2Periods = getDefaultChanlunW2Periods();
+            }
             const sPresetLeft = document.getElementById('cl-select-preset-left');
             if (sPresetLeft) sPresetLeft.value = _clLeftPeriods;
             const pElLeft = document.getElementById('cl-pill-left');

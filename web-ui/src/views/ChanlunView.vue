@@ -73,12 +73,14 @@ const leftPeriodHigh = ref('SEASON')
 const leftPeriodMid = ref('MONTH')
 const leftPeriodLow = ref('WEEK')
 
-// 窗口 2 周期 (默认: 月·周·日)
-const w2Periods = ref('MONTH,WEEK,DAY')
-const w2ActivePreset = ref('MONTH,WEEK,DAY')
-const w2PeriodHigh = ref('MONTH')
-const w2PeriodMid = ref('WEEK')
-const w2PeriodLow = ref('DAY')
+// 窗口 2 周期 (交易时间默认: 30F·5F·1F 超短周期；非交易时间默认: 月·周·日)
+const _initW2TradePreset = isTradeSession() ? '30F,5F,1F' : 'MONTH,WEEK,DAY'
+const _initW2Parts = _initW2TradePreset.split(',')
+const w2Periods = ref(_initW2TradePreset)
+const w2ActivePreset = ref(_initW2TradePreset)
+const w2PeriodHigh = ref(_initW2Parts[0])
+const w2PeriodMid = ref(_initW2Parts[1])
+const w2PeriodLow = ref(_initW2Parts[2])
 
 // 窗口 3 周期 (默认: 周·日·30F)
 const rightPeriods = ref('WEEK,DAY,30F')
@@ -2923,7 +2925,15 @@ onMounted(async () => {
     }
   }
   clockTimer = setInterval(() => {
-    inTradeSession.value = isTradeSession()
+    const prevSession = inTradeSession.value
+    const curSession = isTradeSession()
+    inTradeSession.value = curSession
+    if (prevSession !== curSession && !isBacktrackingMode.value) {
+      const targetPreset = curSession ? '30F,5F,1F' : 'MONTH,WEEK,DAY'
+      if (w2Periods.value !== targetPreset) {
+        applyWindowPreset('w2', targetPreset)
+      }
+    }
   }, 1000)
   if (autoRefresh.value) {
     startAutoRefresh()
