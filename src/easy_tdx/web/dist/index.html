@@ -32652,6 +32652,88 @@ window.renderTsChanlunDiagnosis = function(pane, cleanCode, sName, data) {
             const mmdSig = d.summary?.latest_mmd || '';
             const currentDataSig = `${targetCurrentCode}_${n_bars}_${lastDate}_${lastC}_${lastV}_${mmdSig}_${_clMergeKlines ? 1 : 0}_${_clSubIndicator}_${isDark ? 1 : 0}`;
 
+            // 更新原生 DOM 双击回溯上下文（放在脏检查早退之前，确保任何时候双击都能拿到最新 instance/dates/side）
+            if (chartDom && ['left', 'w2', 'right', 'w4'].includes(side)) {
+                chartDom._clDblClickCtx = { instance, dates, side };
+                if (!chartDom._clNativeDblClickBound) {
+                    chartDom._clNativeDblClickBound = true;
+                    const resolveAndBacktrackFromClientPoint = (clientX, clientY) => {
+                        const ctx = chartDom._clDblClickCtx;
+                        if (!ctx || !ctx.instance || !ctx.dates || ctx.dates.length === 0) return;
+                        const rect = chartDom.getBoundingClientRect();
+                        const px = clientX - rect.left;
+                        const py = clientY - rect.top;
+                        // 忽略底部 dataZoom 滑块区域（最底 24px）
+                        if (py < 0 || py > rect.height - 24 || px < 0 || px > rect.width) return;
+
+                        let targetDate = null;
+                        let xIdx = null;
+                        try {
+                            const pt = ctx.instance.convertFromPixel({ seriesIndex: 0 }, [px, py]);
+                            if (pt && typeof pt[0] === 'number' && !isNaN(pt[0])) {
+                                xIdx = Math.round(pt[0]);
+                            }
+                        } catch (_) {}
+                        if (xIdx == null || isNaN(xIdx) || xIdx < 0 || xIdx >= ctx.dates.length) {
+                            try {
+                                const ptX = ctx.instance.convertFromPixel({ xAxisIndex: 0 }, px);
+                                if (typeof ptX === 'number' && !isNaN(ptX)) {
+                                    xIdx = Math.round(ptX);
+                                }
+                            } catch (_) {}
+                        }
+                        if (xIdx != null && xIdx >= 0 && xIdx < ctx.dates.length && ctx.dates[xIdx]) {
+                            targetDate = String(ctx.dates[xIdx]).trim();
+                        }
+                        if (!targetDate) {
+                            const hovered = _clHoveredCandle[ctx.side];
+                            if (hovered && hovered.date && (Date.now() - (hovered.time || 0) < 6000)) {
+                                targetDate = hovered.date;
+                            }
+                        }
+                        if (targetDate && /^\d{4}[-/]\d{2}/.test(targetDate)) {
+                            const now = Date.now();
+                            if (now - (window._lastChanlunDblClickTime || 0) < 400) return;
+                            window._lastChanlunDblClickTime = now;
+                            if (typeof setChanlunBacktrackDateToBar === 'function') {
+                                setChanlunBacktrackDateToBar(targetDate, ctx.side);
+                            }
+                        }
+                    };
+
+                    // A. 捕获阶段原生 DOM dblclick（不受 ECharts large:false 图元切换或 ZRender 抑制影响）
+                    chartDom.addEventListener('dblclick', (ev) => {
+                        if (ev.button !== 0) return;
+                        resolveAndBacktrackFromClientPoint(ev.clientX, ev.clientY);
+                    }, true);
+
+                    // B. 防抖容错连击检测：兼容 Mac 触控板/鼠标双击时 1~12px 微小抖动导致 ZRender/dataZoom 吞掉 dblclick 的情况
+                    let lastDownX = 0, lastDownY = 0, lastClickTs = 0, lastClickX = 0, lastClickY = 0;
+                    chartDom.addEventListener('mousedown', (ev) => {
+                        if (ev.button !== 0) return;
+                        lastDownX = ev.clientX;
+                        lastDownY = ev.clientY;
+                    }, true);
+                    chartDom.addEventListener('mouseup', (ev) => {
+                        if (ev.button !== 0) return;
+                        // 过滤真正的拖拽平移手势（单次按下到抬起位移超过 8px 不视为点击）
+                        if (Math.hypot(ev.clientX - lastDownX, ev.clientY - lastDownY) > 8) {
+                            lastClickTs = 0;
+                            return;
+                        }
+                        const now = Date.now();
+                        if (lastClickTs > 0 && (now - lastClickTs) <= 380 && Math.hypot(ev.clientX - lastClickX, ev.clientY - lastClickY) <= 14) {
+                            lastClickTs = 0;
+                            resolveAndBacktrackFromClientPoint(ev.clientX, ev.clientY);
+                        } else {
+                            lastClickTs = now;
+                            lastClickX = ev.clientX;
+                            lastClickY = ev.clientY;
+                        }
+                    }, true);
+                }
+            }
+
             if (instance && instance._clLastDataSig === currentDataSig && !window._clResetZoomToLatest && !window._clForceAlignLatestBar && !customPrevZoom) {
                 return;
             }
@@ -32723,6 +32805,7 @@ window.renderTsChanlunDiagnosis = function(pane, cleanCode, sName, data) {
                         if (e) {
                             const px = (typeof e.zrX === 'number') ? e.zrX : (typeof e.offsetX === 'number' ? e.offsetX : (e.event ? e.event.offsetX : null));
                             const py = (typeof e.zrY === 'number') ? e.zrY : (typeof e.offsetY === 'number' ? e.offsetY : (e.event ? e.event.offsetY : null));
+                            if (py != null && py > instance.getHeight() - 24) return;
                             if (px != null) {
                                 let xIdx = null;
                                 if (py != null) {
