@@ -275,7 +275,9 @@
         html.light .bg-slate-900,
         html.light .bg-slate-900\/95,
         html.light .bg-slate-900\/90,
+        html.light .bg-slate-900\/85,
         html.light .bg-slate-900\/80,
+        html.light .bg-slate-900\/75,
         html.light .bg-slate-900\/70,
         html.light .bg-slate-900\/60,
         html.light .bg-slate-950,
@@ -990,10 +992,48 @@
 
         html.light .bg-amber-950,
         html.light .bg-amber-950\/80,
+        html.light .bg-amber-950\/70,
+        html.light .bg-amber-950\/60,
         html.light .bg-amber-900 {
             background-color: transparent !important;
             border-color: rgba(245, 158, 11, 0.4) !important;
             color: #d97706 !important;
+        }
+
+        /* 情绪仓位风控条 & 缠论四维门禁条 亮色护眼适配 */
+        html.light #dash-risk-control-banner {
+            background-color: #f8fafc !important;
+            border-color: #cbd5e1 !important;
+        }
+
+        html.light #cl-certainty-bar {
+            background-color: transparent !important;
+            border-color: transparent !important;
+        }
+
+        html.light #dash-risk-control-banner .text-emerald-300,
+        html.light #cl-certainty-bar .text-emerald-300 {
+            color: #047857 !important;
+        }
+
+        html.light #dash-risk-control-banner .text-amber-300,
+        html.light #cl-certainty-bar .text-amber-300 {
+            color: #b45309 !important;
+        }
+
+        html.light #dash-risk-control-banner .text-rose-300,
+        html.light #cl-certainty-bar .text-rose-300 {
+            color: #be123c !important;
+        }
+
+        html.light #dash-risk-control-banner .text-cyan-300,
+        html.light #cl-certainty-bar .text-cyan-300 {
+            color: #0e7490 !important;
+        }
+
+        html.light #view-abnormal .bg-slate-900\/80:hover,
+        html.light #view-abnormal .hover\:bg-slate-800\/90:hover {
+            background-color: #f1f5f9 !important;
         }
 
         html.light #sector-stocks-table tr td span.text-white {
@@ -1080,7 +1120,7 @@
         /* ==================== 行业板块列表 护眼与质感配色体系 ==================== */
         .industry-grid-layout {
             display: grid;
-            grid-template-columns: 16px minmax(52px, 1.15fr) 42px minmax(44px, 0.9fr) minmax(42px, 0.95fr) minmax(42px, 0.95fr) minmax(48px, 1fr) 82px;
+            grid-template-columns: 16px minmax(108px, 1.85fr) 42px minmax(44px, 0.85fr) minmax(42px, 0.9fr) minmax(42px, 0.9fr) minmax(46px, 0.95fr) 34px;
             gap: 2.5px;
             align-items: center;
         }
@@ -3037,6 +3077,24 @@
                 </div>
             </div>
 
+            <!-- 情绪—仓位硬风控条 + ETF宽基资金暗线 -->
+            <div id="dash-risk-control-banner"
+                class="glass-card px-4 py-2.5 rounded-xl border border-amber-500/30 bg-amber-950/15 flex flex-col lg:flex-row lg:items-center justify-between gap-2 text-xs">
+                <div class="flex items-center flex-wrap gap-2">
+                    <span id="dash-risk-light-badge"
+                        class="px-2.5 py-0.5 rounded-full font-bold bg-amber-500/20 text-amber-300 border border-amber-500/40 whitespace-nowrap">🟡 黄灯控仓</span>
+                    <span id="dash-risk-pos-badge"
+                        class="px-2 py-0.5 rounded font-mono font-bold bg-slate-900/90 text-cyan-300 border border-cyan-800/70 whitespace-nowrap">建议总仓 ≤ 50%</span>
+                    <span id="dash-risk-discipline" class="text-slate-300 leading-snug">看主线、盯资金、辨趋势、等确定性 · 敬畏市场，尊重资金</span>
+                </div>
+                <div onclick="switchTab('etfdata')" title="点击进入重点ETF资金监控面板"
+                    class="flex items-center space-x-2 px-2.5 py-1 rounded-lg bg-slate-900/80 border border-slate-700/70 hover:border-cyan-500/60 cursor-pointer transition shrink-0">
+                    <span class="text-[10px] text-slate-400">ETF暗线</span>
+                    <span id="dash-etf-style-bias" class="text-[11px] font-semibold text-cyan-300">--</span>
+                    <span id="dash-etf-flow-1d" class="text-[11px] font-mono text-rose-400">--</span>
+                </div>
+            </div>
+
             <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
                 <!-- 2. 行业板块 与 板块成分股 (精炼列名，全信息无滚动条呈现) -->
                 <div class="glass-card p-3.5 lg:p-4 rounded-2xl lg:col-span-8 xl:col-span-8 2xl:col-span-7 flex flex-col min-w-0">
@@ -3070,18 +3128,25 @@
                                     </button>
                                 </div>
 
-                                <div class="flex items-center space-x-1.5">
+                                <div class="flex items-center space-x-1.5 flex-wrap gap-y-1">
                                     <!-- 板块搜索框 -->
                                     <div class="relative">
                                         <input type="text" id="industry-search-input"
                                             oninput="onIndustrySearch(this.value)" placeholder="搜索概念/代码..."
-                                            class="w-24 sm:w-28 bg-slate-900/90 border border-slate-700/80 rounded-lg px-2 py-0.5 text-[11px] text-slate-200 placeholder-slate-500 focus:outline-none focus:border-cyan-400 font-sans">
+                                            class="w-20 sm:w-24 bg-slate-900/90 border border-slate-700/80 rounded-lg px-2 py-0.5 text-[11px] text-slate-200 placeholder-slate-500 focus:outline-none focus:border-cyan-400 font-sans">
                                     </div>
 
-                                    <!-- 排序切换按钮 (涨幅排序) -->
+                                    <!-- 排序切换按钮 (主线分 / 涨幅排序) -->
+                                    <button type="button" id="industry-mainline-sort-btn"
+                                        onclick="toggleIndustrySort('mainline_score')"
+                                        class="px-2 py-0.5 rounded-lg text-[11px] font-semibold bg-amber-950/60 border border-amber-700/70 hover:border-amber-400 text-amber-300 hover:text-amber-200 flex items-center space-x-0.5 transition cursor-pointer whitespace-nowrap shrink-0"
+                                        title="按主线综合强度(涨幅+广度+1/3/5日资金+吸金占比)排序">
+                                        <span>🔥主线</span>
+                                        <span id="industry-th-sort-ml" class="text-[10px] font-bold"></span>
+                                    </button>
                                     <button type="button" id="industry-sort-btn"
                                         onclick="toggleIndustrySort('change_pct')"
-                                        class="px-2 py-0.5 rounded-lg text-[11px] font-medium bg-slate-900 border border-slate-700 hover:border-cyan-400 text-slate-300 hover:text-cyan-300 flex items-center space-x-1 transition cursor-pointer"
+                                        class="px-2 py-0.5 rounded-lg text-[11px] font-medium bg-slate-900 border border-slate-700 hover:border-cyan-400 text-slate-300 hover:text-cyan-300 flex items-center space-x-1 transition cursor-pointer whitespace-nowrap shrink-0"
                                         title="点击按涨跌幅切换排序 (降序/升序)">
                                         <span id="industry-sort-label">涨幅降序</span>
                                         <span id="industry-sort-arrow" class="text-rose-400 font-bold">↓</span>
@@ -3823,6 +3888,24 @@
                             <i data-lucide="refresh-cw" class="w-3.5 h-3.5" id="anomalies-refresh-icon"></i>
                         </button>
                     </div>
+                </div>
+            </div>
+
+            <!-- 💎 主线分歧承接 / 资金回流高确定性雷达 (与集合竞价模块视觉风格完全一致) -->
+            <div class="glass-card p-5 rounded-2xl space-y-4">
+                <div class="flex items-center justify-between gap-2">
+                    <div>
+                        <h4 class="text-sm font-bold text-rose-400 flex items-center">
+                            <i data-lucide="gem" class="w-4 h-4 mr-2"></i>主线分歧承接 · 资金回流雷达 (拒绝追高，专盯主线承接)
+                        </h4>
+                        <p class="text-xs text-slate-400 mt-1">
+                            自动聚焦当下主线启动/主升强板块核心股，锁定 1日+3日主力净流入且涨幅温和(-3%~+6.5% 未封死)的分歧承接与资金回流标的。
+                        </p>
+                    </div>
+                    <span class="text-[10px] text-slate-500 font-mono shrink-0" id="undertake-count-badge">-- 项承接</span>
+                </div>
+                <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3" id="mainline-undertake-list">
+                    <div class="col-span-full p-4 text-center text-slate-500 text-xs font-mono">正在扫描主线分歧承接与资金回流标的...</div>
                 </div>
             </div>
 
@@ -4911,6 +4994,16 @@
                             <span class="text-slate-700">|</span>
                             <span>主力净流入 <strong class="font-mono font-bold" id="cl-main-net">--</strong></span>
                         </div>
+                    </div>
+
+                    <!-- 四维确定性门禁 & 所属板块环境条 (看主线 · 盯资金 · 辨趋势 · 等确定性) -->
+                    <div id="cl-certainty-bar"
+                        class="flex items-center flex-wrap gap-1.5 text-[11px] hidden">
+                        <span id="cl-gate-verdict" class="px-2 py-0.5 rounded-full font-bold whitespace-nowrap bg-amber-50 text-amber-700 border border-amber-300 dark:bg-amber-500/20 dark:text-amber-300 dark:border-amber-500/40">🟡 评估中</span>
+                        <span id="cl-gate-market" class="px-2 py-0.5 rounded bg-slate-50 text-slate-600 border border-slate-200 dark:bg-slate-800/90 dark:text-slate-300 dark:border-slate-700/70 whitespace-nowrap">大势: --</span>
+                        <span id="cl-gate-mainline" class="px-2 py-0.5 rounded bg-slate-50 text-slate-600 border border-slate-200 dark:bg-slate-800/90 dark:text-slate-300 dark:border-slate-700/70 whitespace-nowrap cursor-pointer hover:border-amber-400/60 transition">主线: --</span>
+                        <span id="cl-gate-capital" class="px-2 py-0.5 rounded bg-slate-50 text-slate-600 border border-slate-200 dark:bg-slate-800/90 dark:text-slate-300 dark:border-slate-700/70 whitespace-nowrap">资金: --</span>
+                        <span id="cl-gate-trend" class="px-2 py-0.5 rounded bg-slate-50 text-slate-600 border border-slate-200 dark:bg-slate-800/90 dark:text-slate-300 dark:border-slate-700/70 whitespace-nowrap">趋势: --</span>
                     </div>
 
                     <!-- 操作按钮与快速搜索栏 -->
@@ -19219,6 +19312,39 @@
                     const intraday = data.intraday || [];
                     const deviation = data.deviation || [];
                     const stream = data.stream || [];
+                    const undertake = data.mainline_undertake || [];
+
+                    // 0. 💎 主线分歧承接 / 资金回流雷达 (背景与字体配色完全对齐「集合竞价超预期 / 弱转强」)
+                    const undertakeBadge = document.getElementById('undertake-count-badge');
+                    if (undertakeBadge) undertakeBadge.innerText = `${undertake.length} 项监测`;
+                    const undertakeListEl = document.getElementById('mainline-undertake-list');
+                    if (undertakeListEl) {
+                        if (undertake.length === 0) {
+                            undertakeListEl.innerHTML = `<div class="col-span-full p-4 text-center text-slate-500 text-xs font-mono">当前主线板块暂无符合条件的分歧承接标的</div>`;
+                        } else {
+                            undertakeListEl.innerHTML = undertake.map(item => {
+                                const safeNm = String(item.name || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+                                return `
+                                <div onclick="openChanlunKline('${item.code}', '${safeNm}')" class="bg-slate-900/80 hover:bg-slate-800/90 cursor-pointer p-3 rounded-xl border border-rose-900/40 space-y-1.5 transition group">
+                                    <div class="flex justify-between font-mono text-xs items-center gap-1">
+                                        <span class="stock-code-link group-hover:text-rose-300 font-semibold truncate">${item.code} <span class="text-white font-sans font-semibold">${item.name}</span></span>
+                                        <span class="text-rose-400 font-bold bg-rose-950/80 px-2 py-0.5 rounded border border-rose-900 text-[11px] shrink-0">${item.tag || '资金回流'} ${item.chg || ''}</span>
+                                    </div>
+                                    <div class="flex items-center justify-between text-xs font-mono">
+                                        <span class="text-amber-500 font-sans font-semibold text-[11px]">${item.board_name || '--'} · ${item.lifecycle_label || ''}</span>
+                                        <span class="text-slate-400 text-[11px]">1日${item.inflow_1d_str || '--'} / 3日${item.inflow_3d_str || '--'}</span>
+                                    </div>
+                                    <div class="flex items-center justify-between gap-2">
+                                        <p class="text-xs text-slate-300 leading-relaxed truncate" title="${item.desc || ''}">${item.desc || ''}</p>
+                                        <div class="flex items-center space-x-1 shrink-0" onclick="event.stopPropagation()">
+                                            <button onclick="openChanlunKline('${item.code}', '${safeNm}')" class="px-2 py-0.5 rounded bg-purple-950 text-purple-400 border border-purple-800 text-xs hover:bg-purple-900 transition cursor-pointer">缠论</button>
+                                            <button onclick="openKlineModal('${item.code}', '${safeNm}')" class="px-2 py-0.5 rounded bg-indigo-950 text-indigo-400 border border-indigo-800 text-xs hover:bg-indigo-900 transition cursor-pointer">K线</button>
+                                        </div>
+                                    </div>
+                                </div>`;
+                            }).join('');
+                        }
+                    }
 
                     const tsEl = document.getElementById('anomalies-update-ts');
                     if (tsEl) {
@@ -19751,6 +19877,45 @@
                         const tagEl = document.getElementById('sentiment-tag');
                         if (sEl) sEl.innerHTML = `${d.sentiment.score} <span class="text-sm text-slate-400 font-normal">/ 100</span>`;
                         if (tagEl) tagEl.innerText = d.sentiment.phase || '主升期 · 顺势参与';
+
+                        // 情绪—仓位硬风控横幅更新
+                        const rc = d.sentiment.risk_control;
+                        const rcBanner = document.getElementById('dash-risk-control-banner');
+                        const rcLight = document.getElementById('dash-risk-light-badge');
+                        const rcPos = document.getElementById('dash-risk-pos-badge');
+                        const rcDisc = document.getElementById('dash-risk-discipline');
+                        if (rc && rcBanner) {
+                            const isGreen = rc.light === 'green';
+                            const isRed = rc.light === 'red';
+                            rcBanner.className = isRed
+                                ? 'glass-card px-4 py-2.5 rounded-xl border border-rose-500/45 bg-rose-950/20 flex flex-col lg:flex-row lg:items-center justify-between gap-2 text-xs'
+                                : (isGreen
+                                    ? 'glass-card px-4 py-2.5 rounded-xl border border-emerald-500/40 bg-emerald-950/15 flex flex-col lg:flex-row lg:items-center justify-between gap-2 text-xs'
+                                    : 'glass-card px-4 py-2.5 rounded-xl border border-amber-500/35 bg-amber-950/15 flex flex-col lg:flex-row lg:items-center justify-between gap-2 text-xs');
+                            if (rcLight) {
+                                rcLight.textContent = `${rc.light_emoji || ''} ${rc.level_label || ''}`;
+                                rcLight.className = isRed
+                                    ? 'px-2.5 py-0.5 rounded-full font-bold bg-rose-500/20 text-rose-300 border border-rose-500/50 whitespace-nowrap'
+                                    : (isGreen
+                                        ? 'px-2.5 py-0.5 rounded-full font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/50 whitespace-nowrap'
+                                        : 'px-2.5 py-0.5 rounded-full font-bold bg-amber-500/20 text-amber-300 border border-amber-500/50 whitespace-nowrap');
+                            }
+                            if (rcPos) rcPos.textContent = `总仓上限 ≤ ${rc.max_position_pct ?? 50}%`;
+                            if (rcDisc) rcDisc.textContent = rc.discipline || '';
+                        }
+                    }
+
+                    // ETF宽基暗线风向更新
+                    if (d.etf_pulse) {
+                        const biasEl = document.getElementById('dash-etf-style-bias');
+                        const f1El = document.getElementById('dash-etf-flow-1d');
+                        if (biasEl) biasEl.textContent = d.etf_pulse.style_bias || '--';
+                        if (f1El) {
+                            const f1 = Number(d.etf_pulse.total_flow_1d_yi || 0);
+                            const f5 = Number(d.etf_pulse.total_flow_5d_yi || 0);
+                            f1El.textContent = `1日${f1 >= 0 ? '+' : ''}${f1.toFixed(0)}亿 / 5日${f5 >= 0 ? '+' : ''}${f5.toFixed(0)}亿`;
+                            f1El.className = f1 >= 0 ? 'text-[11px] font-mono text-rose-400' : 'text-[11px] font-mono text-emerald-400';
+                        }
                     }
 
                     // 2. Breadth stats
@@ -19970,7 +20135,8 @@
                 'change_pct': document.getElementById('industry-th-sort-chg'),
                 'net_inflow_yi': document.getElementById('industry-th-sort-1d'),
                 'net_inflow_3d_yi': document.getElementById('industry-th-sort-3d'),
-                'net_inflow_5d_yi': document.getElementById('industry-th-sort-5d')
+                'net_inflow_5d_yi': document.getElementById('industry-th-sort-5d'),
+                'mainline_score': document.getElementById('industry-th-sort-ml')
             };
 
             const arrowChar = currentIndustrySortAsc ? '↑' : '↓';
@@ -19993,6 +20159,8 @@
 
             if (currentIndustrySortField === 'change_pct') {
                 if (lbl) lbl.innerText = currentIndustrySortAsc ? '涨幅升序' : '涨幅降序';
+            } else if (currentIndustrySortField === 'mainline_score') {
+                if (lbl) lbl.innerText = currentIndustrySortAsc ? '主线升序' : '主线降序';
             } else if (currentIndustrySortField === 'net_inflow_yi') {
                 if (lbl) lbl.innerText = currentIndustrySortAsc ? '当日流入升序' : '当日流入降序';
             } else if (currentIndustrySortField === 'net_inflow_3d_yi') {
@@ -20104,6 +20272,24 @@
                 else if (idx === 1) rankBadgeClass = 'text-slate-500 font-bold';
                 else if (idx === 2) rankBadgeClass = 'text-amber-700 font-bold';
 
+                const lc = ind.lifecycle || {};
+                const lcStage = lc.stage || 'neutral';
+                let lcBadgeHtml = '';
+                if (lcStage === 'surge') {
+                    lcBadgeHtml = `<span class="ml-1 px-1 py-0 rounded text-[9px] font-bold bg-rose-500/20 text-rose-300 border border-rose-500/40 shrink-0" title="${lc.reason || ''} | 主线分:${ind.mainline_score ?? '--'} | 吸金占比:${ind.turnover_share_pct ?? 0}%">🚀主升</span>`;
+                } else if (lcStage === 'launch') {
+                    lcBadgeHtml = `<span class="ml-1 px-1 py-0 rounded text-[9px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/40 shrink-0" title="${lc.reason || ''} | 主线分:${ind.mainline_score ?? '--'} | 吸金占比:${ind.turnover_share_pct ?? 0}%">🔥启动</span>`;
+                } else if (lcStage === 'climax') {
+                    lcBadgeHtml = `<span class="ml-1 px-1 py-0 rounded text-[9px] font-bold bg-orange-500/20 text-orange-300 border border-orange-500/40 shrink-0" title="${lc.reason || ''} | 主线分:${ind.mainline_score ?? '--'} | 吸金占比:${ind.turnover_share_pct ?? 0}%">⚠️分歧</span>`;
+                } else if (lcStage === 'ebb') {
+                    lcBadgeHtml = `<span class="ml-1 px-1 py-0 rounded text-[9px] font-bold bg-emerald-500/15 text-emerald-400 border border-emerald-500/35 shrink-0" title="${lc.reason || ''} | 主线分:${ind.mainline_score ?? '--'}">❄️退潮</span>`;
+                }
+                const etfSig = ind.etf_signal;
+                const etfBadgeHtml = etfSig
+                    ? `<span class="ml-0.5 px-1 py-0 rounded text-[9px] font-mono bg-cyan-950/90 text-cyan-300 border border-cyan-700/60 shrink-0" title="ETF暗线联动: ${etfSig.index}ETF(${etfSig.code}) 1日${etfSig.flow_1d_yi >= 0 ? '+' : ''}${etfSig.flow_1d_yi}亿 / 5日${etfSig.flow_5d_yi >= 0 ? '+' : ''}${etfSig.flow_5d_yi}亿">ETF</span>`
+                    : '';
+                const richTitle = `${ind.name} (${ind.code}) | 主线分:${ind.mainline_score ?? '--'} | 吸金占比:${ind.turnover_share_pct ?? 0}% | 阶段:${lc.label || '震荡轮动'}`;
+
                 return `
                 <div onclick="selectIndustry('${ind.code || ''}', '${safeName}')" 
                      class="${activeClass} industry-row industry-grid-layout px-1.5 py-1.5 text-xs select-none group cursor-pointer">
@@ -20111,9 +20297,9 @@
                     <div class="flex items-center justify-start">
                         <span class="text-[10px] w-4 text-left font-mono shrink-0 ${rankBadgeClass}">${idx + 1}</span>
                     </div>
-                    <!-- 2. 板块名称 -->
+                    <!-- 2. 板块名称 + 生命周期/ETF微标 -->
                     <div class="flex items-center overflow-hidden pr-0.5">
-                        <span class="font-medium truncate ind-name text-xs" title="${ind.name} (${ind.code})">${ind.name}</span>
+                        <span class="font-medium truncate ind-name text-xs" title="${richTitle}">${ind.name}</span>${lcBadgeHtml}${etfBadgeHtml}
                     </div>
                     <!-- 3. 代码 -->
                     <div class="flex items-center">
@@ -20135,11 +20321,9 @@
                     <div class="text-right pr-1.5 shrink-0" title="5日主力净: ${inflow5dFormatted}">
                         <span class="text-[11px] font-mono ${inflow5dColor}">${inflow5dFormatted}</span>
                     </div>
-                    <!-- 8. 操作 (靠右布局并使用紧凑 px-1 space-x-0.5，确保与5日净保持安全间隙) -->
-                    <div class="flex items-center justify-end space-x-0.5 whitespace-nowrap" onclick="event.stopPropagation()">
-                        <a href="/#chanlun?code=${ind.code || ''}" target="_blank" rel="noopener noreferrer" onclick="openChanlunKline('${ind.code || ''}', '${safeName}', event)" class="btn-chanlun px-1 py-0.5 rounded text-[10px] font-medium transition cursor-pointer whitespace-nowrap no-underline inline-block text-center shrink-0" title="在新的标签页中打开【${ind.name}】(${ind.code || ''}) 缠论K线">缠论</a>
-                        <button onclick="openKlineModal('${ind.code || ''}', '${safeName}')" class="btn-kline px-1 py-0.5 rounded text-[10px] font-medium transition cursor-pointer whitespace-nowrap shrink-0" title="点击查看【${ind.name}】(${ind.code || ''}) 板块K线行情">K线</button>
-                        <button onclick="quickBacktest('${ind.code || ''}')" class="btn-bt px-1 py-0.5 rounded text-[10px] font-medium transition cursor-pointer whitespace-nowrap shrink-0" title="对${ind.name}执行回测">回测</button>
+                    <!-- 8. 操作 (仅保留缠论按钮，释放布局空间给板块名称与主线徽章) -->
+                    <div class="flex items-center justify-end whitespace-nowrap" onclick="event.stopPropagation()">
+                        <a href="/#chanlun?code=${ind.code || ''}" target="_blank" rel="noopener noreferrer" onclick="openChanlunKline('${ind.code || ''}', '${safeName}', event)" class="btn-chanlun px-1.5 py-0.5 rounded text-[10px] font-medium transition cursor-pointer whitespace-nowrap no-underline inline-block text-center shrink-0" title="在新的标签页中打开【${ind.name}】(${ind.code || ''}) 缠论K线">缠论</a>
                     </div>
                 </div>
                 `;
@@ -21334,7 +21518,11 @@
             const periodSel = document.getElementById('screener-period-select');
             if (!periodSel) return;
             let targetOptions = STANDARD_PERIOD_OPTIONS;
-            if (strategy === 'chanlun_resonance') {
+            if (strategy === 'mainline_capital_chanlun') {
+                targetOptions = [
+                    { value: 'DAY', text: '🔥 主线资金+缠论日线四维共振 (极速聚焦主线前排)', selected: true }
+                ];
+            } else if (strategy === 'chanlun_resonance') {
                 targetOptions = CHANLUN_RESONANCE_PERIOD_OPTIONS;
             } else if (strategy === 'chanlun_dual_resonance') {
                 targetOptions = CHANLUN_DUAL_RESONANCE_PERIOD_OPTIONS;
@@ -29234,6 +29422,67 @@ window.renderTsChanlunDiagnosis = function(pane, cleanCode, sName, data) {
                 updateChanlunWatchlistButton();
             }
 
+            // 四维确定性门禁 & 所属板块环境条更新
+            try {
+                const gateBar = document.getElementById('cl-certainty-bar');
+                const gate = d && d.summary && d.summary.certainty_gate;
+                const bCtx = d && d.summary && d.summary.board_context;
+                const divs = (d && d.summary && d.summary.capital_divergences) || [];
+                if (gateBar && gate) {
+                    gateBar.classList.remove('hidden');
+                    const vEl = document.getElementById('cl-gate-verdict');
+                    const mktEl = document.getElementById('cl-gate-market');
+                    const mlEl = document.getElementById('cl-gate-mainline');
+                    const capEl = document.getElementById('cl-gate-capital');
+                    const trEl = document.getElementById('cl-gate-trend');
+                    const divEl = document.getElementById('cl-gate-divergence');
+
+                    const isG = gate.light === 'green';
+                    const isR = gate.light === 'red';
+                    if (vEl) {
+                        vEl.textContent = `${gate.light_emoji || ''} 四维${gate.score}/${gate.max_score} · ${gate.verdict || ''}`;
+                        vEl.title = gate.action_hint || '';
+                        vEl.className = isG
+                            ? 'px-2 py-0.5 rounded-full font-bold whitespace-nowrap bg-emerald-50 text-emerald-700 border border-emerald-300 dark:bg-emerald-500/20 dark:text-emerald-300 dark:border-emerald-500/50'
+                            : (isR
+                                ? 'px-2 py-0.5 rounded-full font-bold whitespace-nowrap bg-rose-50 text-rose-700 border border-rose-300 dark:bg-rose-500/20 dark:text-rose-300 dark:border-rose-500/50'
+                                : 'px-2 py-0.5 rounded-full font-bold whitespace-nowrap bg-amber-50 text-amber-700 border border-amber-300 dark:bg-amber-500/20 dark:text-amber-300 dark:border-amber-500/50');
+                    }
+                    const pillCls = (ok) => ok
+                        ? 'px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-700/60 whitespace-nowrap'
+                        : 'px-2 py-0.5 rounded bg-slate-50 text-slate-600 border border-slate-200 dark:bg-slate-800/80 dark:text-slate-400 dark:border-slate-700/70 whitespace-nowrap';
+                    const chk = gate.checks || {};
+                    if (mktEl && chk.market) {
+                        mktEl.textContent = `${chk.market.ok ? '✓' : '✗'} 大势: ${chk.market.detail}`;
+                        mktEl.className = pillCls(chk.market.ok);
+                    }
+                    if (mlEl && chk.mainline) {
+                        mlEl.textContent = `${chk.mainline.ok ? '✓' : '✗'} 主线: ${chk.mainline.detail}`;
+                        mlEl.className = `${pillCls(chk.mainline.ok)} cursor-pointer hover:border-amber-400/70 transition`;
+                        if (bCtx && bCtx.found) {
+                            mlEl.title = `板块排名 ${bCtx.rank}/${bCtx.total_boards} · 涨跌 ${bCtx.change_pct}% · 1日净${bCtx.net_inflow_yi}亿 / 3日净${bCtx.net_inflow_3d_yi}亿 (点击查看成分股)`;
+                            mlEl.onclick = () => {
+                                if (typeof openSectorLeaderBoardModal === 'function') {
+                                    openSectorLeaderBoardModal(bCtx.code || bCode || '', bCtx.name || bName || '');
+                                }
+                            };
+                        }
+                    }
+                    if (capEl && chk.capital) {
+                        capEl.textContent = `${chk.capital.ok ? '✓' : '✗'} 资金: ${chk.capital.detail}`;
+                        capEl.className = pillCls(chk.capital.ok);
+                        capEl.title = (divs.length > 0 && divs[0].msg) ? divs[0].msg : '';
+                    }
+                    if (trEl && chk.trend) {
+                        trEl.textContent = `${chk.trend.ok ? '✓' : '✗'} 趋势: ${chk.trend.detail}`;
+                        trEl.className = pillCls(chk.trend.ok);
+                    }
+                    if (divEl) {
+                        divEl.classList.add('hidden');
+                    }
+                }
+            } catch (_) { }
+
             // 3. 价格与涨跌 (始终优先展示日K线周期数据)
             let pVal = 0, pctVal = 0, chgVal = 0;
             const dayQ = (window._clDayQuote && (window._clDayQuote.code === d.code || window._clDayQuote.symbol === d.code)) ? window._clDayQuote : null;
@@ -30370,7 +30619,6 @@ window.renderTsChanlunDiagnosis = function(pane, cleanCode, sName, data) {
                     xAxisIndex: 0,
                     yAxisIndex: 0,
                     data: ma5Data,
-                    sampling: 'lttb',
                     smooth: false,
                     showSymbol: false,
                     symbol: 'none',
@@ -30385,7 +30633,6 @@ window.renderTsChanlunDiagnosis = function(pane, cleanCode, sName, data) {
                     xAxisIndex: 0,
                     yAxisIndex: 0,
                     data: ma10Data,
-                    sampling: 'lttb',
                     smooth: false,
                     showSymbol: false,
                     symbol: 'none',
@@ -30403,7 +30650,6 @@ window.renderTsChanlunDiagnosis = function(pane, cleanCode, sName, data) {
                     xAxisIndex: 0,
                     yAxisIndex: 0,
                     data: ma20Data,
-                    sampling: 'lttb',
                     smooth: false,
                     showSymbol: false,
                     symbol: 'none',
@@ -30418,7 +30664,6 @@ window.renderTsChanlunDiagnosis = function(pane, cleanCode, sName, data) {
                     xAxisIndex: 0,
                     yAxisIndex: 0,
                     data: ma30Data,
-                    sampling: 'lttb',
                     smooth: false,
                     showSymbol: false,
                     symbol: 'none',
@@ -30433,7 +30678,6 @@ window.renderTsChanlunDiagnosis = function(pane, cleanCode, sName, data) {
                     xAxisIndex: 0,
                     yAxisIndex: 0,
                     data: ma60Data,
-                    sampling: 'lttb',
                     smooth: false,
                     showSymbol: false,
                     symbol: 'none',
@@ -30601,15 +30845,21 @@ window.renderTsChanlunDiagnosis = function(pane, cleanCode, sName, data) {
                         else if (mType.includes('3sell')) typeStr = '3卖';
                         else typeStr = m.short_label || m.label || m.type;
 
-                        const displayText = `${m.is_buy ? '▲' : '▼'} [${levelName}] ${typeStr}`;
-                        // 第三类买卖点视觉高亮：买点使用暖金/琥珀边框与柔和底色，卖点使用鲜红/绯红边框与柔和底色
-                        const tagColor = is3rd 
+                        const capGrade = m.capital_grade || 'neutral';
+                        const capSuffix = (capGrade === 'confirmed' && m.is_buy)
+                            ? ' ★'
+                            : ((capGrade === 'weak' && m.is_buy) ? ' (弱)' : ((capGrade === 'outflow' && !m.is_buy) ? ' ⚠' : ''));
+                        const displayText = `${m.is_buy ? '▲' : '▼'} [${levelName}] ${typeStr}${capSuffix}`;
+                        // 第三类买卖点 & 资金确认买点视觉高亮；缺资金弱买点降低透明度警示
+                        const isCapConfirmed = (capGrade === 'confirmed' && m.is_buy);
+                        const isCapWeak = (capGrade === 'weak' && m.is_buy);
+                        const tagColor = (is3rd || isCapConfirmed)
                             ? (isDark ? (m.is_buy ? 'rgba(245, 158, 11, 0.28)' : 'rgba(239, 68, 68, 0.28)') : (m.is_buy ? '#fef3c7' : '#fee2e2'))
                             : theme.badgeBg;
-                        const tagBorder = is3rd
+                        const tagBorder = (is3rd || isCapConfirmed)
                             ? (isDark ? (m.is_buy ? '#fbbf24' : '#f87171') : (m.is_buy ? '#d97706' : '#dc2626'))
                             : (theme.badgeBorder || theme.primary);
-                        const tagTextColor = is3rd
+                        const tagTextColor = (is3rd || isCapConfirmed)
                             ? (isDark ? '#ffffff' : (m.is_buy ? '#92400e' : '#991b1b'))
                             : theme.badgeText;
 
@@ -30658,11 +30908,12 @@ window.renderTsChanlunDiagnosis = function(pane, cleanCode, sName, data) {
                                 color: tagTextColor,
                                 backgroundColor: tagColor,
                                 borderColor: tagBorder,
-                                borderWidth: is3rd ? 1.6 : 1.0,
+                                borderWidth: (is3rd || isCapConfirmed) ? 1.6 : 1.0,
                                 borderRadius: 3,
                                 padding: [1.5, 4.5],
                                 fontWeight: 'bold',
-                                fontSize: is3rd ? 10 : 9.5,
+                                fontSize: (is3rd || isCapConfirmed) ? 10 : 9.5,
+                                opacity: isCapWeak ? 0.58 : 1.0,
                                 fontFamily: "'JetBrains Mono', Consolas, -apple-system, sans-serif",
                                 shadowBlur: (is3rd || isDark) ? 3 : 0,
                                 shadowColor: isDark ? 'rgba(0, 0, 0, 0.4)' : 'rgba(245, 158, 11, 0.3)'
@@ -31808,6 +32059,7 @@ window.renderTsChanlunDiagnosis = function(pane, cleanCode, sName, data) {
                                         <div style="color: ${isDark ? '#cbd5e1' : '#475569'}; margin-top: 2px; font-size: 10.5px; line-height: 1.4; word-break: break-word; overflow-wrap: anywhere; white-space: normal;">
                                             ${m.msg || ''}
                                         </div>
+                                        ${(m.capital_tag || m.amt_ratio) ? `<div style="margin-top: 2px; font-size: 10px; font-family: monospace; color: ${m.capital_grade === 'confirmed' ? '#fbbf24' : (m.capital_grade === 'weak' ? '#94a3b8' : '#38bdf8')};">${m.capital_tag ? `[${m.capital_tag}] ` : ''}量比MA250: ${m.amt_ratio ?? '--'}x</div>` : ''}
                                     </div>
                                 `;
                             }).join('');
@@ -32073,23 +32325,24 @@ window.renderTsChanlunDiagnosis = function(pane, cleanCode, sName, data) {
                     }
                 ],
                 series: [
-                    // 基准蜡烛图 (参考K线弹窗配色)
+                    // 基准蜡烛图 (高清渲染：禁用 large 降采样简化，增强实体宽度与影线锐度)
                     {
                         name: '基准K线',
                         type: 'candlestick',
                         animation: false,
-                        barWidth: '55%',
-                        barMaxWidth: 14,
-                        large: true,
-                        largeThreshold: 400,
+                        barWidth: '68%',
+                        barMaxWidth: 18,
+                        large: false,
                         xAxisIndex: 0,
                         yAxisIndex: 0,
                         data: candles,
                         itemStyle: {
-                            color: '#ef4146',
-                            color0: '#089981',
-                            borderColor: '#ef4146',
-                            borderColor0: '#089981'
+                            color: isDark ? '#ff3b30' : '#ef4146',
+                            color0: isDark ? '#00c48c' : '#089981',
+                            borderColor: isDark ? '#ff3b30' : '#dc2626',
+                            borderColor0: isDark ? '#00c48c' : '#059669',
+                            borderColorDoji: isDark ? '#e2e8f0' : '#475569',
+                            borderWidth: 1.2
                         },
                         markPoint: {
                             silent: true,
@@ -32128,7 +32381,6 @@ window.renderTsChanlunDiagnosis = function(pane, cleanCode, sName, data) {
                         type: 'line',
                         silent: true,
                         data: ma250Data,
-                        sampling: 'lttb',
                         smooth: false,
                         showSymbol: false,
                         symbol: 'none',
@@ -32249,9 +32501,9 @@ window.renderTsChanlunDiagnosis = function(pane, cleanCode, sName, data) {
                 }
             }
             if (!instance) {
-                // 优化一：限制 DPR 最大为 1.25，兼顾高分屏清晰度并削减 50%~70% 的 Canvas 显存
+                // 高清视网膜渲染：解除原先 1.25x DPR 限制，使用 2x~3x 超清物理像素比，确保 K 线实体、影线、笔线段与标注锐利清晰
                 const rawDpr = window.devicePixelRatio || 1;
-                const dpr = Math.min(rawDpr, 1.25);
+                const dpr = Math.min(Math.max(rawDpr, 2), 3);
                 instance = echarts.init(chartDom, isDark ? 'dark' : null, {
                     devicePixelRatio: dpr
                 });

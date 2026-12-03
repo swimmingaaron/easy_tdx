@@ -2465,6 +2465,266 @@ def analyze_multi_period_resonance(
             "merged_chart": None,
         }
 
+    # 6.4 资金含金量确认、K线/资金背离检测与四维确定性门禁
+    inflow_data = calculate_inflow_data(
+        base_df,
+        clean_code=clean_code,
+        is_backtracking=is_backtracking,
+        is_daily=(low_p == "DAY"),
+    )
+
+    def _safe_num(val: Any) -> float:
+        try:
+            if val is None or (isinstance(val, float) and np.isnan(val)):
+                return 0.0
+            return float(val)
+        except Exception:
+            return 0.0
+
+    def _extract_amt(val: Any) -> float:
+        if isinstance(val, (list, tuple)) and len(val) >= 2:
+            return _safe_num(val[1])
+        return _safe_num(val)
+
+    def _fmt_flow_cn(v: float) -> str:
+        av = abs(v)
+        sign = "+" if v > 0 else ("-" if v < 0 else "")
+        if av >= 1e8:
+            return f"{sign}{av / 1e8:.2f}亿"
+        if av >= 1e4:
+            return f"{sign}{av / 1e4:.0f}万"
+        return f"{sign}{av:.0f}元"
+
+    n_bars = len(dates)
+    amt_arr = np.array([_extract_amt(x) for x in amounts], dtype=float) if amounts else np.zeros(n_bars, dtype=float)
+    amt_ma250 = np.zeros(n_bars, dtype=float)
+    if n_bars > 0:
+        csum = np.cumsum(amt_arr)
+        for i in range(n_bars):
+            win = min(250, i + 1)
+            if win >= 20:
+                amt_ma250[i] = (csum[i] - (csum[i - win] if i >= win else 0.0)) / win
+            elif i > 0:
+                amt_ma250[i] = csum[i] / (i + 1)
+            else:
+                amt_ma250[i] = amt_arr[0]
+
+    raw_net_inflow = [_safe_num(x) for x in (inflow_data.get("net_inflow") or [])]
+    if len(raw_net_inflow) < n_bars:
+        raw_net_inflow = raw_net_inflow + [0.0] * (n_bars - len(raw_net_inflow))
+
+    date_to_idx = {d: idx for idx, d in enumerate(dates)}
+
+    def _grade_mark_capital(mark: dict[str, Any], is_buy_flag: bool) -> None:
+        idx = date_to_idx.get(mark.get("date", ""))
+        if idx is None or idx < 0 or idx >= n_bars:
+            mark.setdefault("capital_grade", "neutral")
+            mark.setdefault("capital_tag", "")
+            mark.setdefault("amt_ratio", 1.0)
+            mark.setdefault("flow_1d", 0.0)
+            mark.setdefault("flow_3d", 0.0)
+            return
+        base_ma = amt_ma250[idx] if amt_ma250[idx] > 0 else 0.0
+        amt_r = round(float(amt_arr[idx] / base_ma), 2) if base_ma > 0 else 1.0
+        f1 = round(raw_net_inflow[idx], 1)
+        f3 = round(sum(raw_net_inflow[max(0, idx - 2):idx + 1]), 1)
+        if is_buy_flag:
+            if ((f1 > 0 or f3 > 0) and amt_r >= 0.95) or (f1 > 0 and f3 > 0):
+                grade, tag = "confirmed", "★资金确认"
+            elif f1 < 0 and f3 <= 0 and amt_r < 0.85:
+                grade, tag = "weak", "弱·缺资金"
+            else:
+                grade, tag = "neutral", ""
+        else:
+            if f1 < 0 and (f3 < 0 or amt_r >= 1.2):
+                grade, tag = "outflow", "⚠资金出逃"
+            else:
+                grade, tag = "neutral", ""
+        mark["capital_grade"] = grade
+        mark["capital_tag"] = tag
+        mark["amt_ratio"] = amt_r
+        mark["flow_1d"] = f1
+        mark["flow_3d"] = f3
+
+    for m in mmd_marks:
+        _grade_mark_capital(m, bool(m.get("is_buy")))
+    for rm in res_marks:
+        _grade_mark_capital(rm, rm.get("direction") == "BUY")
+
+    latest_amt_ratio = round(float(amt_arr[-1] / amt_ma250[-1]), 2) if (n_bars > 0 and amt_ma250[-1] > 0) else 1.0
+    latest_flow_1d = round(raw_net_inflow[-1], 1) if n_bars > 0 else 0.0
+    latest_flow_3d = round(sum(raw_net_inflow[-3:]), 1) if n_bars > 0 else 0.0
+    latest_flow_5d = round(sum(raw_net_inflow[-5:]), 1) if n_bars > 0 else 0.0
+
+    capital_divergences: list[dict[str, Any]] = []
+    if n_bars >= 10 and len(c_arr) >= 10:
+        win_c = c_arr[-min(20, len(c_arr)):]
+        high20 = float(np.max(win_c))
+        lc = float(c_arr[-1])
+        if high20 > 0:
+            if lc >= high20 * 0.97 and latest_flow_3d < 0 and latest_flow_5d < 0:
+                capital_divergences.append({
+                    "type": "top_distribution",
+                    "date": dates[-1],
+                    "price": round(lc, 2),
+                    "label": "⚠顶背离·资金派发",
+                    "msg": f"价格临近20周期高点，但近3/5周期主力净流出({_fmt_flow_cn(latest_flow_3d)}/{_fmt_flow_cn(latest_flow_5d)})，谨防拉高派发",
+                })
+            elif lc <= high20 * 0.96 and latest_flow_3d > 0 and latest_flow_5d > 0 and latest_amt_ratio >= 0.85:
+                capital_divergences.append({
+                    "type": "bottom_accumulation",
+                    "date": dates[-1],
+                    "price": round(lc, 2),
+                    "label": "💎暗中吸筹·强承接",
+                    "msg": f"价格回踩蓄势，近3/5周期主力持续净流入({_fmt_flow_cn(latest_flow_3d)}/{_fmt_flow_cn(latest_flow_5d)})，成交额为MA250的{latest_amt_ratio:.2f}倍",
+                })
+            elif lc >= high20 * 0.98 and latest_flow_3d > 0 and latest_amt_ratio >= 1.25:
+                capital_divergences.append({
+                    "type": "volume_capital_surge",
+                    "date": dates[-1],
+                    "price": round(lc, 2),
+                    "label": "🔥放量共振·资金主升",
+                    "msg": f"价格突破且成交额达MA250的{latest_amt_ratio:.2f}倍，近3周期主力净流入({_fmt_flow_cn(latest_flow_3d)})",
+                })
+
+    # 所属板块实时环境 & 四维确定性门禁（仅读取内存 SWR 缓存，0 额外网络阻塞）
+    board_context: dict[str, Any] = {
+        "name": board_name or "",
+        "code": board_code or "",
+        "found": False,
+    }
+    market_risk_ctrl: dict[str, Any] = {
+        "light": "yellow",
+        "light_emoji": "🟡",
+        "level_label": "黄灯控仓",
+        "max_position_pct": 50,
+        "discipline": "控制仓位，精选主线核心",
+    }
+    market_sentiment_score = 50.0
+    if not is_backtracking:
+        try:
+            from easy_tdx.market_overview import fetch_realtime_market_summary
+            mkt_summary = fetch_realtime_market_summary()
+            if isinstance(mkt_summary, dict):
+                sent_obj = mkt_summary.get("sentiment") or {}
+                market_sentiment_score = float(sent_obj.get("score") or 50.0)
+                if isinstance(sent_obj.get("risk_control"), dict):
+                    market_risk_ctrl = sent_obj["risk_control"]
+                all_boards = (mkt_summary.get("industries") or []) + (mkt_summary.get("concepts") or [])
+                matched_board = None
+                matched_rank = 0
+                matched_total = 0
+                b_code_s = str(board_code or "").strip()
+                b_name_s = str(board_name or "").strip()
+                for pool_boards in (mkt_summary.get("industries") or [], mkt_summary.get("concepts") or []):
+                    if not pool_boards:
+                        continue
+                    sorted_pool = sorted(pool_boards, key=lambda x: float(x.get("mainline_score") or 0.0), reverse=True)
+                    for r_idx, b_item in enumerate(sorted_pool, 1):
+                        cand_code = str(b_item.get("code", ""))
+                        cand_name = str(b_item.get("name", ""))
+                        if (b_code_s and cand_code == b_code_s) or (
+                            b_name_s and (
+                                cand_name == b_name_s
+                                or (len(b_name_s) >= 2 and b_name_s in cand_name)
+                                or (len(cand_name) >= 2 and cand_name in b_name_s)
+                            )
+                        ):
+                            matched_board = b_item
+                            matched_rank = r_idx
+                            matched_total = len(sorted_pool)
+                            break
+                    if matched_board:
+                        break
+                if matched_board:
+                    board_context = {
+                        "found": True,
+                        "name": matched_board.get("name") or board_name or "",
+                        "code": matched_board.get("code") or board_code or "",
+                        "rank": matched_rank,
+                        "total_boards": matched_total,
+                        "change_pct": matched_board.get("change_pct", 0.0),
+                        "net_inflow_yi": matched_board.get("net_inflow_yi", 0.0),
+                        "net_inflow_3d_yi": matched_board.get("net_inflow_3d_yi", 0.0),
+                        "turnover_share_pct": matched_board.get("turnover_share_pct", 0.0),
+                        "mainline_score": matched_board.get("mainline_score", 0.0),
+                        "lifecycle": matched_board.get("lifecycle") or {"stage": "neutral", "label": "震荡轮动", "short_label": "轮动"},
+                        "etf_signal": matched_board.get("etf_signal"),
+                    }
+        except Exception as _e_gate:
+            logger.debug("Chanlun certainty gate market context lookup skipped: %s", _e_gate)
+
+    is_etf_code = clean_code.startswith(("50", "51", "52", "56", "58", "159"))
+    market_ok = market_risk_ctrl.get("light") != "red"
+    if board_context.get("found"):
+        b_stage = (board_context.get("lifecycle") or {}).get("stage", "neutral")
+        b_score = float(board_context.get("mainline_score") or 0.0)
+        mainline_ok = (b_stage in ("surge", "launch")) or (b_score >= 58.0 and b_stage != "ebb")
+        mainline_desc = f"{board_context['name']}({(board_context.get('lifecycle') or {}).get('short_label', '轮动')} · 主线分{b_score:.0f})"
+    elif is_etf_code:
+        mainline_ok = (latest_amt_ratio >= 1.0 and latest_flow_3d >= 0)
+        mainline_desc = f"ETF标的 · 成交额/MA250={latest_amt_ratio:.2f}x"
+    else:
+        mainline_ok = False
+        mainline_desc = f"{board_name or '未匹配板块'} · 暂无主线加分"
+
+    has_top_dist = any(d["type"] == "top_distribution" for d in capital_divergences)
+    capital_ok = (not has_top_dist) and (
+        ((latest_flow_1d > 0 or latest_flow_3d > 0) and latest_amt_ratio >= 0.9)
+        or (latest_flow_3d > 0 and latest_flow_5d > 0)
+    )
+    capital_desc = (
+        f"量比MA250 {latest_amt_ratio:.2f}x · 3期资金{_fmt_flow_cn(latest_flow_3d)}"
+        + (f" · {capital_divergences[0]['label']}" if capital_divergences else "")
+    )
+
+    high_up = current_high_state.current_bi_direction == "up"
+    mid_up = current_mid_state.current_bi_direction == "up"
+    recent_mmd = str(current_low_state.recent_mmd_type or "").lower()
+    has_recent_buy = "buy" in recent_mmd
+    has_recent_sell = "sell" in recent_mmd
+    trend_ok = (high_up or mid_up or has_recent_buy) and (not has_recent_sell)
+    trend_desc = (
+        f"高({PERIOD_SPECS[high_p]['short_name']}){'↑' if high_up else '↓'}/"
+        f"中({PERIOD_SPECS[mid_p]['short_name']}){'↑' if mid_up else '↓'}"
+        + (f" · 近期{current_low_state.recent_mmd_type}" if current_low_state.recent_mmd_type else "")
+    )
+
+    gate_score = int(market_ok) + int(mainline_ok) + int(capital_ok) + int(trend_ok)
+    if gate_score >= 3 and market_ok:
+        gate_light, gate_emoji = "green", "🟢"
+        gate_verdict = "高确定性 · 主线资金与结构共振"
+        gate_hint = f"允许按计划介入（大盘仓位上限{market_risk_ctrl.get('max_position_pct', 60)}%），优先等待回踩买点确认"
+    elif gate_score == 2 or (gate_score >= 3 and not market_ok):
+        gate_light, gate_emoji = "yellow", "🟡"
+        gate_verdict = "中等确定性 · 尚缺共振条件"
+        gate_hint = "暂不重仓追高，需等待资金放量确认或板块主线走强再行试错"
+    else:
+        gate_light, gate_emoji = "red", "🔴"
+        gate_verdict = "低确定性 · 管住手回避"
+        gate_hint = "主线/资金/趋势多数未达标，敬畏市场，拒绝模糊交易"
+
+    certainty_gate = {
+        "score": gate_score,
+        "max_score": 4,
+        "light": gate_light,
+        "light_emoji": gate_emoji,
+        "verdict": gate_verdict,
+        "action_hint": gate_hint,
+        "market_risk": market_risk_ctrl,
+        "market_sentiment_score": market_sentiment_score,
+        "amt_ratio_ma250": latest_amt_ratio,
+        "flow_1d": latest_flow_1d,
+        "flow_3d": latest_flow_3d,
+        "flow_5d": latest_flow_5d,
+        "checks": {
+            "market": {"ok": market_ok, "label": "大势风控", "detail": f"{market_risk_ctrl.get('light_emoji', '')}{market_risk_ctrl.get('level_label', '')} (≤{market_risk_ctrl.get('max_position_pct', 50)}%)"},
+            "mainline": {"ok": mainline_ok, "label": "板块主线", "detail": mainline_desc},
+            "capital": {"ok": capital_ok, "label": "资金确认", "detail": capital_desc},
+            "trend": {"ok": trend_ok, "label": "缠论趋势", "detail": trend_desc},
+        },
+    }
+
     # 最新价格与涨跌
     latest_close = base_df["close"].iloc[-1] if not base_df.empty else 0.0
     prev_close = base_df["close"].iloc[-2] if len(base_df) >= 2 else latest_close
@@ -2502,6 +2762,9 @@ def analyze_multi_period_resonance(
             "latest_xd_dir": xds[-1]["direction"] if xds else "",
             "latest_zs_range": [low_zss[-1]["zd"], low_zss[-1]["zg"]] if low_zss else None,
             "latest_mmd": current_low_state.recent_mmd_type,
+            "board_context": board_context,
+            "certainty_gate": certainty_gate,
+            "capital_divergences": capital_divergences,
         },
         "resonances": [r.to_dict() for r in resonances],
         "unified_chart": {
@@ -2531,12 +2794,8 @@ def analyze_multi_period_resonance(
             "kdj": kdj_data,
             "expma": expma_data,
             "ma250": ma250_data,
-            "inflow": calculate_inflow_data(
-                base_df,
-                clean_code=clean_code,
-                is_backtracking=is_backtracking,
-                is_daily=(low_p == "DAY"),
-            ),
+            "capital_divergences": capital_divergences,
+            "inflow": inflow_data,
         },
         "merged_chart": build_merged_chart_data(
             low_res=low_res,

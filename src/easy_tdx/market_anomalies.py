@@ -451,17 +451,100 @@ def fetch_realtime_anomalies() -> dict[str, list[dict[str, Any]]]:
     return data
 
 
+def _compute_mainline_undertake() -> list[dict[str, Any]]:
+    """识别「主线分歧承接 / 资金回流」高确定性标的：
+    聚焦当日主线排名前列（非退潮）板块中的核心股，筛选 1日+3日主力净流入且涨幅温和(-3%~+6.5%)的承接回流机会。
+    """
+    try:
+        from easy_tdx.market_overview import fetch_realtime_market_summary, fetch_board_members
+        summary = fetch_realtime_market_summary()
+        all_boards = (summary.get("concepts") or []) + (summary.get("industries") or [])
+        valid_boards = [
+            b for b in all_boards
+            if isinstance(b, dict)
+            and b.get("code")
+            and (b.get("lifecycle") or {}).get("stage") != "ebb"
+        ]
+        valid_boards.sort(
+            key=lambda x: (
+                1 if (x.get("lifecycle") or {}).get("stage") in ("surge", "launch") else 0,
+                float(x.get("mainline_score") or 0.0),
+                float(x.get("net_inflow_yi") or 0.0),
+            ),
+            reverse=True,
+        )
+        top_boards = valid_boards[:5]
+        now_t = datetime.datetime.now().strftime("%H:%M:%S")
+        seen: dict[str, dict[str, Any]] = {}
+        for b in top_boards:
+            b_code = str(b.get("code", ""))
+            b_name = str(b.get("name", ""))
+            b_score = float(b.get("mainline_score") or 50.0)
+            b_lc = (b.get("lifecycle") or {}).get("short_label", "轮动")
+            try:
+                members = fetch_board_members(b_code, count=18) or []
+            except Exception:
+                members = []
+            for m in members:
+                code = str(m.get("code", "")).strip()
+                name = str(m.get("name", "") or get_stock_name(code))
+                if not code or "ST" in name.upper():
+                    continue
+                m1 = float(m.get("main_net_amount") or 0.0)
+                m3 = float(m.get("main_net_3d") or 0.0)
+                m5 = float(m.get("main_net_5d") or 0.0)
+                chg = float(m.get("change_pct") or 0.0)
+                amt_yi = float(m.get("amount_yi") or 0.0)
+                if m1 <= 0 or (m3 <= 0 and m5 <= 0):
+                    continue
+                if chg < -3.0 or chg > 6.5 or amt_yi < 1.2:
+                    continue
+                tag = "分歧承接" if chg <= 1.8 else "资金回流"
+                score = b_score * 0.5 + min(40.0, m1 / 1e7) + min(20.0, max(0.0, m3 / 3e7))
+                if code not in seen or score > seen[code]["_score"]:
+                    seen[code] = {
+                        "_score": score,
+                        "sym": code,
+                        "code": code,
+                        "name": name,
+                        "price": f"¥{float(m.get('price') or 0.0):.2f}",
+                        "chg": f"{chg:+.2f}%",
+                        "time": now_t,
+                        "tag": tag,
+                        "board_name": b_name,
+                        "lifecycle_label": b_lc,
+                        "inflow_1d_str": m.get("inflow_1d_str", "+0万"),
+                        "inflow_3d_str": m.get("inflow_3d_str", "+0万"),
+                        "amount_yi": round(amt_yi, 2),
+                        "desc": (
+                            f"【{b_name}·{b_lc}】{tag}：主力1日{m.get('inflow_1d_str', '')} / 3日{m.get('inflow_3d_str', '')}，"
+                            f"成交{amt_yi:.2f}亿，涨幅{chg:+.2f}%未封板。点击打开缠论定位买点。"
+                        ),
+                    }
+        items = sorted(seen.values(), key=lambda x: x["_score"], reverse=True)[:10]
+        for it in items:
+            it.pop("_score", None)
+        return items
+    except Exception as e:
+        logger.debug(f"Failed to compute mainline_undertake anomalies: {e}")
+        return []
+
+
 def _compute_realtime_anomalies() -> dict[str, list[dict[str, Any]]]:
     """Internal computation of market anomalies via easy_tdx native socket (0x1237)."""
+    undertake_list = _compute_mainline_undertake()
     try:
         from easy_tdx.market_overview import _get_or_create_mac_client
         mac = _get_or_create_mac_client()
         if mac is not None:
             res = _fetch_tdx_mac_unusual(mac)
             if res and (res.get("auction") or res.get("intraday") or res.get("stream")):
+                res["mainline_undertake"] = undertake_list
                 return res
     except Exception as e:
         logger.debug(f"Failed to fetch TDX MAC unusual: {e}")
 
     # Fallback to local / pool quotes calculation if MAC unusual unavailable
-    return _compute_fallback_anomalies()
+    fb = _compute_fallback_anomalies()
+    fb["mainline_undertake"] = undertake_list
+    return fb

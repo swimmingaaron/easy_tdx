@@ -15,6 +15,7 @@ for pkg in ["technical", "pattern", "short_term", "alpha_quant", "daily_analysis
 
 # Import chanlun strategies
 try:
+    import easy_tdx.strategies.mainline_capital_chanlun
     import easy_tdx.strategies.chanlun_strategy
     import easy_tdx.strategies.chanlun_resonance
     import easy_tdx.strategies.chanlun_dual_resonance

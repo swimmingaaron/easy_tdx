@@ -20,6 +20,270 @@ CACHE_TTL_SEC = 5.0
 
 _CACHE_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), "data")
 _SUMMARY_DISK_CACHE = os.path.join(_CACHE_DIR, "market_summary_latest.json")
+_ETF_DATA_PATH = os.path.join(_CACHE_DIR, "etf_data.json")
+_ETF_PULSE_CACHE: tuple[float, dict[str, Any]] | None = None
+
+# Keyword map linking broad-based / style ETFs to thematic/industry boards
+_ETF_BOARD_KEYWORDS: list[tuple[str, tuple[str, ...]]] = [
+    ("科创50", (
+        "半导体", "芯片", "光刻", "存储", "算力", "人工智能", "AI", "人形机器人", "机器人",
+        "量子", "商业航天", "卫星", "低空", "信创", "鸿蒙", "软件", "大数据", "云计算",
+        "CPO", "光通信", "PCB", "电子", "科创", "自动化", "传感器", "脑机",
+    )),
+    ("创业板指", (
+        "新能源", "锂电", "固态电池", "储能", "光伏", "风电", "逆变器", "宁组合",
+        "创新药", "医疗", "医药", "生物", "CXO", "游戏", "传媒", "消费电子", "果链",
+        "汽车", "智驾", "无人驾驶", "充电桩",
+    )),
+    ("沪深300", (
+        "银行", "保险", "证券", "券商", "多元金融", "中字头", "央企", "国企", "红利",
+        "白酒", "酿酒", "食品", "家电", "煤炭", "石油", "电力", "黄金", "有色", "化工",
+        "航运", "港口", "基建", "建筑", "地产", "房地产", "钢铁", "水泥",
+    )),
+    ("中证1000", (
+        "军工", "国防", "航空", "航天", "稀土", "小金属", "新材料", "环保", "核电",
+        "化工", "专精特新", "微盘", "壳资源", "重组", "并购", "跨境电商", "零售",
+    )),
+    ("中证500", (
+        "机械", "设备", "工程机械", "电网", "特高压", "智能电网", "通信", "5G", "6G",
+        "农业", "养殖", "旅游", "酒店", "纺织", "轻工", "造纸",
+    )),
+]
+
+
+def _load_etf_capital_pulse() -> dict[str, Any]:
+    """Load broad-based ETF share/flow pulse from local data/etf_data.json (mtime-cached, zero network)."""
+    global _ETF_PULSE_CACHE
+    try:
+        if not os.path.exists(_ETF_DATA_PATH):
+            return {"groups": {}, "style_bias": "暂无数据", "total_flow_1d_yi": 0.0, "total_flow_5d_yi": 0.0, "updated": ""}
+        mtime = os.path.getmtime(_ETF_DATA_PATH)
+        if _ETF_PULSE_CACHE is not None and _ETF_PULSE_CACHE[0] == mtime:
+            return _ETF_PULSE_CACHE[1]
+        with open(_ETF_DATA_PATH, "r", encoding="utf-8") as f:
+            raw = json.load(f)
+        series = raw.get("series", {}) or {}
+        etfs = raw.get("etfs", []) or []
+        groups: dict[str, dict[str, Any]] = {}
+        total_1d = 0.0
+        total_5d = 0.0
+        for e in etfs:
+            code = str(e.get("code", ""))
+            idx_name = str(e.get("index", "") or "")
+            if not idx_name:
+                continue
+            flows = (series.get(code) or {}).get("flow") or []
+            f1 = float(flows[-1]) if flows else 0.0
+            f5 = float(sum(flows[-5:])) if flows else 0.0
+            total_1d += f1
+            total_5d += f5
+            g = groups.setdefault(idx_name, {
+                "index": idx_name,
+                "lead_code": code,
+                "lead_name": str(e.get("name", code)),
+                "flow_1d_yi": 0.0,
+                "flow_5d_yi": 0.0,
+                "change_pct": float(e.get("change_pct") or 0.0),
+                "count": 0,
+            })
+            g["flow_1d_yi"] = round(g["flow_1d_yi"] + f1, 1)
+            g["flow_5d_yi"] = round(g["flow_5d_yi"] + f5, 1)
+            g["count"] += 1
+
+        hs300_1d = (groups.get("沪深300", {}).get("flow_1d_yi", 0.0) + groups.get("上证50", {}).get("flow_1d_yi", 0.0))
+        growth_1d = (
+            groups.get("科创50", {}).get("flow_1d_yi", 0.0)
+            + groups.get("创业板指", {}).get("flow_1d_yi", 0.0)
+            + groups.get("中证1000", {}).get("flow_1d_yi", 0.0)
+        )
+        if hs300_1d > 30 and growth_1d > 30:
+            style_bias = "全线净申购·增量进攻"
+        elif growth_1d > 25 and growth_1d > hs300_1d * 1.2:
+            style_bias = "中小创ETF吸金·成长占优"
+        elif hs300_1d > 25 and hs300_1d >= growth_1d:
+            style_bias = "沪深300护盘·权重托底"
+        elif total_1d < -25:
+            style_bias = "宽基ETF净赎回·谨慎防守"
+        else:
+            style_bias = "宽基资金平衡·结构轮动"
+
+        pulse = {
+            "updated": str(raw.get("updated", "")),
+            "total_flow_1d_yi": round(total_1d, 1),
+            "total_flow_5d_yi": round(total_5d, 1),
+            "style_bias": style_bias,
+            "groups": groups,
+        }
+        _ETF_PULSE_CACHE = (mtime, pulse)
+        return pulse
+    except Exception as e:
+        logger.debug(f"Failed to load ETF capital pulse: {e}")
+        return {"groups": {}, "style_bias": "暂无数据", "total_flow_1d_yi": 0.0, "total_flow_5d_yi": 0.0, "updated": ""}
+
+
+def _compute_risk_control(
+    sentiment_score: float,
+    broken_ratio_str: str,
+    zt_count: int,
+    dt_count: int,
+    is_increase: bool,
+) -> dict[str, Any]:
+    """Compute hard position-sizing & discipline risk-control light from market sentiment & breadth."""
+    try:
+        broken_val = float(str(broken_ratio_str).replace("%", "").strip())
+    except Exception:
+        broken_val = 0.0
+
+    if sentiment_score < 32.0 or dt_count >= 25 or broken_val >= 42.0 or (
+        sentiment_score < 42.0 and not is_increase and dt_count >= 15
+    ):
+        max_pos = 10 if (sentiment_score < 24.0 or dt_count >= 35) else 20
+        return {
+            "light": "red",
+            "light_emoji": "🔴",
+            "level_label": "红灯防守 · 严控回撤",
+            "max_position_pct": max_pos,
+            "broken_ratio_val": round(broken_val, 1),
+            "discipline": f"敬畏市场，严禁追高打板；总仓≤{max_pos}%，仅允许主线冰点核心轻仓低吸或空仓等待",
+        }
+    if sentiment_score >= 76.0 or (broken_val >= 32.0 and sentiment_score >= 58.0):
+        return {
+            "light": "yellow",
+            "light_emoji": "🟡",
+            "level_label": "黄灯警戒 · 高潮防分歧",
+            "max_position_pct": 50,
+            "broken_ratio_val": round(broken_val, 1),
+            "discipline": "情绪高潮或炸板升温，去弱留强、逢高分批兑现，严禁接力后排跟风",
+        }
+    if sentiment_score < 52.0 or (not is_increase and sentiment_score < 60.0):
+        max_pos = 40 if sentiment_score < 42.0 else 50
+        return {
+            "light": "yellow",
+            "light_emoji": "🟡",
+            "level_label": "黄灯控仓 · 聚焦主线低吸",
+            "max_position_pct": max_pos,
+            "broken_ratio_val": round(broken_val, 1),
+            "discipline": f"存量轮动或缩量震荡，总仓≤{max_pos}%，只做主线前排+资金确认的回踩买点，放弃杂毛",
+        }
+    max_pos = 80 if is_increase else 65
+    return {
+        "light": "green",
+        "light_emoji": "🟢",
+        "level_label": "绿灯进攻 · 顺势聚焦主线",
+        "max_position_pct": max_pos,
+        "broken_ratio_val": round(broken_val, 1),
+        "discipline": f"情绪与资金承接良好，总仓上限{max_pos}%，积极围绕主线核心与缠论二/三买顺势做多",
+    }
+
+
+def _enrich_boards_with_mainline_and_etf(
+    boards: list[dict[str, Any]],
+    total_turnover_yi: float,
+    etf_pulse: dict[str, Any] | None = None,
+) -> list[dict[str, Any]]:
+    """Enrich industry/concept boards with mainline_score, turnover_share_pct, lifecycle stage, and ETF linkage."""
+    if not boards:
+        return boards
+    pulse = etf_pulse if etf_pulse is not None else _load_etf_capital_pulse()
+    groups = pulse.get("groups", {}) if isinstance(pulse, dict) else {}
+
+    for b in boards:
+        if not isinstance(b, dict):
+            continue
+        chg = float(b.get("change_pct") or 0.0)
+        amt = float(b.get("amount_yi") or 0.0)
+        f1 = float(b.get("net_inflow_yi") or 0.0)
+        f3 = float(b.get("net_inflow_3d_yi") or 0.0)
+        f5 = float(b.get("net_inflow_5d_yi") or 0.0)
+        up_c = int(b.get("up_count") or 0)
+        dn_c = int(b.get("down_count") or 0)
+        tot_c = up_c + dn_c
+        up_pct = round(up_c / tot_c * 100.0, 1) if tot_c > 0 else (65.0 if chg > 1.0 else (35.0 if chg < -1.0 else 50.0))
+        share_pct = round(amt / total_turnover_yi * 100.0, 2) if (total_turnover_yi > 0 and amt > 0) else 0.0
+
+        if f1 > 0 and f3 > 0 and f5 > 0:
+            streak = 3
+        elif f1 > 0 and f3 > 0:
+            streak = 2
+        elif f1 > 0:
+            streak = 1
+        elif f1 < 0 and f3 < 0 and f5 < 0:
+            streak = -3
+        elif f1 < 0 and f3 < 0:
+            streak = -2
+        elif f1 < 0:
+            streak = -1
+        else:
+            streak = 0
+
+        # Composite mainline strength score (0-100): momentum + breadth + multi-day capital + turnover suction
+        s_mom = max(0.0, min(28.0, (chg + 2.0) * 4.2))
+        s_brd = max(0.0, min(22.0, up_pct * 0.22))
+        s_cap = (10.0 if f1 > 0 else (-4.0 if f1 < -5.0 else 0.0))
+        s_cap += (8.0 if f3 > 0 else 0.0) + (6.0 if f5 > 0 else 0.0)
+        s_cap += min(8.0, max(0.0, f1 / 8.0))
+        s_amt = min(18.0, share_pct * 3.0)
+        mainline_score = round(max(0.0, min(100.0, s_mom + s_brd + s_cap + s_amt)), 1)
+
+        if (chg >= 2.2 or share_pct >= 6.5) and f1 < -1.0:
+            lifecycle = {
+                "stage": "climax",
+                "label": "⚠️高潮分歧",
+                "short_label": "⚠️分歧",
+                "reason": "涨幅或吸金占比较高但当日主力净流出，谨防高潮兑现",
+            }
+        elif f1 > 0 and f3 > 0 and f5 > 0 and chg > 0.3 and up_pct >= 55.0:
+            lifecycle = {
+                "stage": "surge",
+                "label": "🚀主升发酵",
+                "short_label": "🚀主升",
+                "reason": "1/3/5日主力连续净流入且板块广度强势，处于主升发酵期",
+            }
+        elif f1 > 0 and chg >= 1.0 and up_pct >= 55.0:
+            lifecycle = {
+                "stage": "launch",
+                "label": "🔥启动一致",
+                "short_label": "🔥启动",
+                "reason": "当日主力净流入带动板块走强，资金启动一致",
+            }
+        elif f1 < 0 and f3 < 0 and (chg < 0 or up_pct < 45.0):
+            lifecycle = {
+                "stage": "ebb",
+                "label": "❄️退潮回避",
+                "short_label": "❄️退潮",
+                "reason": "1/3日资金持续流出且跌多涨少，处于退潮期宜回避",
+            }
+        else:
+            lifecycle = {
+                "stage": "neutral",
+                "label": "震荡轮动",
+                "short_label": "轮动",
+                "reason": "资金与涨幅分化，属于常规震荡轮动",
+            }
+
+        etf_sig = None
+        b_name = str(b.get("name", ""))
+        for idx_key, keywords in _ETF_BOARD_KEYWORDS:
+            if any(kw in b_name for kw in keywords):
+                g = groups.get(idx_key)
+                if g and (g.get("flow_1d_yi", 0.0) >= 10.0 or g.get("flow_5d_yi", 0.0) >= 50.0):
+                    etf_sig = {
+                        "index": idx_key,
+                        "code": g.get("lead_code", ""),
+                        "flow_1d_yi": g.get("flow_1d_yi", 0.0),
+                        "flow_5d_yi": g.get("flow_5d_yi", 0.0),
+                        "label": f"ETF+{idx_key}",
+                    }
+                break
+
+        b["up_ratio_pct"] = up_pct
+        b["turnover_share_pct"] = share_pct
+        b["inflow_streak"] = streak
+        b["mainline_score"] = mainline_score
+        b["lifecycle"] = lifecycle
+        b["etf_signal"] = etf_sig
+
+    return boards
 
 _INDUSTRIES_CACHE: tuple[float, list[dict[str, Any]]] | None = None
 _IND_CACHE_LOCK = threading.Lock()
@@ -276,6 +540,11 @@ def _refresh_concepts_full_sync(top_n: int = 350) -> list[dict[str, Any]]:
         except Exception:
             pass
         now = time.time()
+        tot_yi = 16800.0
+        with _CACHE_LOCK:
+            if _OVERVIEW_CACHE is not None and isinstance(_OVERVIEW_CACHE[1], dict):
+                tot_yi = float(_OVERVIEW_CACHE[1].get("turnover", {}).get("total_yi") or 16800.0)
+        _enrich_boards_with_mainline_and_etf(concepts, tot_yi)
         with _CONCEPT_CACHE_LOCK:
             _CONCEPTS_CACHE = (now, True, concepts)
         # Patch live overview cache so dashboard polls immediately reflect full 1d/3d/5d concept inflows
@@ -1065,6 +1334,11 @@ def _build_market_summary() -> dict[str, Any]:
             except Exception:
                 pass
 
+    etf_pulse = _load_etf_capital_pulse()
+    _enrich_boards_with_mainline_and_etf(leading_industries, turnover_yi, etf_pulse)
+    _enrich_boards_with_mainline_and_etf(leading_concepts, turnover_yi, etf_pulse)
+    risk_control = _compute_risk_control(sentiment_score, broken_ratio_str, zt_count, dt_count, is_increase)
+
     ret_summary = {
         "status": "success",
         "date": today_str,
@@ -1081,7 +1355,14 @@ def _build_market_summary() -> dict[str, Any]:
         "sentiment": {
             "score": sentiment_score,
             "phase": market_phase,
-            "advice": advice
+            "advice": advice,
+            "risk_control": risk_control,
+        },
+        "etf_pulse": {
+            "updated": etf_pulse.get("updated", ""),
+            "style_bias": etf_pulse.get("style_bias", ""),
+            "total_flow_1d_yi": etf_pulse.get("total_flow_1d_yi", 0.0),
+            "total_flow_5d_yi": etf_pulse.get("total_flow_5d_yi", 0.0),
         },
         "breadth": {
             "up_count": up_count,
@@ -1264,6 +1545,31 @@ def fetch_realtime_market_summary() -> dict[str, Any]:
                             disk_data["concepts"] = _fetch_concept_ranking_live()
                         else:
                             _trigger_async_concept_refresh()
+                        # Ensure disk snapshot has enriched mainline/ETF/risk_control fields immediately on cold load
+                        try:
+                            d_tot = float(disk_data.get("turnover", {}).get("total_yi") or 16800.0)
+                            d_etf = _load_etf_capital_pulse()
+                            _enrich_boards_with_mainline_and_etf(disk_data.get("industries") or [], d_tot, d_etf)
+                            _enrich_boards_with_mainline_and_etf(disk_data.get("concepts") or [], d_tot, d_etf)
+                            d_sent = disk_data.setdefault("sentiment", {})
+                            if not d_sent.get("risk_control"):
+                                d_lim = disk_data.get("limit_stats", {})
+                                d_sent["risk_control"] = _compute_risk_control(
+                                    float(d_sent.get("score") or 40.0),
+                                    str(d_lim.get("broken_ratio") or "0%"),
+                                    int(d_lim.get("zt_count") or 0),
+                                    int(d_lim.get("dt_count") or 0),
+                                    bool(disk_data.get("turnover", {}).get("is_increase", False)),
+                                )
+                            if not disk_data.get("etf_pulse"):
+                                disk_data["etf_pulse"] = {
+                                    "updated": d_etf.get("updated", ""),
+                                    "style_bias": d_etf.get("style_bias", ""),
+                                    "total_flow_1d_yi": d_etf.get("total_flow_1d_yi", 0.0),
+                                    "total_flow_5d_yi": d_etf.get("total_flow_5d_yi", 0.0),
+                                }
+                        except Exception:
+                            pass
                         with _CACHE_LOCK:
                             _OVERVIEW_CACHE = (now, disk_data)
                         _trigger_async_market_summary_refresh()
@@ -1275,6 +1581,9 @@ def fetch_realtime_market_summary() -> dict[str, Any]:
     _trigger_async_market_summary_refresh()
     quick_inds = _fetch_industry_ranking_live(top_n=50)
     quick_concepts = _fetch_concept_ranking_live(top_n=350)
+    base_etf = _load_etf_capital_pulse()
+    _enrich_boards_with_mainline_and_etf(quick_inds, 16800.0, base_etf)
+    _enrich_boards_with_mainline_and_etf(quick_concepts, 16800.0, base_etf)
     baseline_data = {
         "status": "success",
         "date": datetime.date.today().strftime("%Y-%m-%d"),
@@ -1283,7 +1592,18 @@ def fetch_realtime_market_summary() -> dict[str, Any]:
         "is_trading_time": is_trading_time(),
         "major_indices": DEFAULT_BASELINE_INDICES,
         "sh_index": {"name": "上证指数", "close": DEFAULT_BASELINE_INDICES[0]["close"], "change_pct": DEFAULT_BASELINE_INDICES[0]["change_pct"], "status": "震荡整理"},
-        "sentiment": {"score": 38.5, "phase": "震荡期 · 控仓低吸", "advice": "多空弱势拉锯，控制仓位在5成以下"},
+        "sentiment": {
+            "score": 38.5,
+            "phase": "震荡期 · 控仓低吸",
+            "advice": "多空弱势拉锯，控制仓位在5成以下",
+            "risk_control": _compute_risk_control(38.5, "12.5%", 58, 11, False),
+        },
+        "etf_pulse": {
+            "updated": base_etf.get("updated", ""),
+            "style_bias": base_etf.get("style_bias", ""),
+            "total_flow_1d_yi": base_etf.get("total_flow_1d_yi", 0.0),
+            "total_flow_5d_yi": base_etf.get("total_flow_5d_yi", 0.0),
+        },
         "breadth": {"up_count": 1850, "down_count": 2950, "flat_count": 100, "ratio": 0.63, "distribution": [16, 212, 509, 1612, 1894, 91, 332, 280, 57, 58], "labels": ["<-7%", "-7%~-5%", "-5%~-3%", "-3%~-1%", "-1%~0%", "0%~1%", "1%~3%", "3%~5%", "5%~7%", ">7%"]},
         "limit_stats": {"zt_count": 58, "dt_count": 11, "broken_ratio": "12.5%", "max_consecutive": "4 连板"},
         "turnover": {"total_yi": 16800.0, "diff_yesterday": "-1,756 亿", "is_increase": False},

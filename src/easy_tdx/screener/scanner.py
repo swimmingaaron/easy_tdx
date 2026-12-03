@@ -2010,6 +2010,287 @@ def _evaluate_stock_for_strategy(
         return None
 
 
+def _scan_mainline_capital_chanlun(
+    symbols: list[str] | None = None,
+    universe: str = "all",
+    period: str = "DAY",
+    lookback_bars: int = 15,
+    use_cache: bool = True,
+    force_refresh: bool = False,
+    progress_callback: Callable[[int, int, int, float], None] | None = None,
+    stop_event: threading.Event | None = None,
+) -> list[dict[str, Any]]:
+    """四维确定性共振选股引擎：看主线(启动/主升强板块) -> 盯资金(1/3日主力净流入+成交额/MA250) -> 辨趋势(缠论结构/买点)。"""
+    from concurrent.futures import ThreadPoolExecutor, as_completed
+    import numpy as np
+    from easy_tdx.market_overview import fetch_realtime_market_summary, fetch_board_members
+    from easy_tdx.chanlun.analyser import ChanlunAnalyser
+
+    p_clean = str(period or "DAY").strip().upper()
+    is_custom = (symbols is not None and len(symbols) > 0)
+
+    if not is_custom and use_cache and not force_refresh:
+        cached = _load_cache("mainline_capital_chanlun", universe, period=p_clean, force_refresh=False, lookback_bars=lookback_bars)
+        if cached is not None:
+            if progress_callback:
+                progress_callback(len(cached), max(1, len(cached)), len(cached), 100.0)
+            return cached
+
+    summary = fetch_realtime_market_summary()
+    all_boards = (summary.get("concepts") or []) + (summary.get("industries") or [])
+    # Prioritize surge / launch / high mainline_score boards, skip ebb boards
+    ranked_boards = [
+        b for b in all_boards
+        if isinstance(b, dict)
+        and b.get("code")
+        and (b.get("lifecycle") or {}).get("stage") != "ebb"
+    ]
+    ranked_boards.sort(
+        key=lambda x: (
+            1 if (x.get("lifecycle") or {}).get("stage") in ("surge", "launch") else 0,
+            float(x.get("mainline_score") or 0.0),
+            float(x.get("net_inflow_yi") or 0.0),
+        ),
+        reverse=True,
+    )
+    top_boards = ranked_boards[:8]
+
+    candidates: dict[str, dict[str, Any]] = {}
+    if not is_custom:
+        for b in top_boards:
+            b_code = str(b.get("code", ""))
+            b_name = str(b.get("name", ""))
+            b_score = float(b.get("mainline_score") or 50.0)
+            b_lc = b.get("lifecycle") or {"stage": "neutral", "label": "震荡轮动", "short_label": "轮动"}
+            try:
+                members = fetch_board_members(b_code, count=22) or []
+            except Exception:
+                members = []
+            for m in members:
+                code = str(m.get("code", "")).strip()
+                name = str(m.get("name", "") or get_stock_name(code))
+                if not code or "ST" in name.upper() or code.startswith(("8", "4", "92")):
+                    continue
+                m1 = float(m.get("main_net_amount") or 0.0)
+                m3 = float(m.get("main_net_3d") or 0.0)
+                m5 = float(m.get("main_net_5d") or 0.0)
+                chg = float(m.get("change_pct") or 0.0)
+                if (m1 <= 0 and m3 <= 0) or chg < -4.5 or chg > 9.8:
+                    continue
+                prev = candidates.get(code)
+                if prev is None or b_score > prev["board_mainline_score"]:
+                    candidates[code] = {
+                        "code": code,
+                        "name": name,
+                        "price": float(m.get("price") or 0.0),
+                        "change_pct": chg,
+                        "amount_yi": float(m.get("amount_yi") or 0.0),
+                        "total_mv_yi": float(m.get("total_mv_yi") or 0.0),
+                        "main_net_amount": m1,
+                        "main_net_3d": m3,
+                        "main_net_5d": m5,
+                        "inflow_1d_str": m.get("inflow_1d_str", "0万"),
+                        "inflow_3d_str": m.get("inflow_3d_str", "0万"),
+                        "inflow_5d_str": m.get("inflow_5d_str", "0万"),
+                        "vol": int(m.get("vol") or 0),
+                        "board_code": b_code,
+                        "board_name": b_name,
+                        "board_mainline_score": b_score,
+                        "board_lifecycle": b_lc,
+                    }
+
+    # If custom symbols or empty board pool, fallback to symbols
+    if is_custom or not candidates:
+        sym_list = symbols if is_custom else get_universe_symbols(universe, force_refresh=force_refresh)[:100]
+        for sym in sym_list:
+            c = str(sym).strip().upper().replace("SH", "").replace("SZ", "").replace("BJ", "")
+            candidates[c] = {
+                "code": c,
+                "name": get_stock_name(c),
+                "price": 0.0,
+                "change_pct": 0.0,
+                "amount_yi": 0.0,
+                "total_mv_yi": 0.0,
+                "main_net_amount": 0.0,
+                "main_net_3d": 0.0,
+                "main_net_5d": 0.0,
+                "inflow_1d_str": "--",
+                "inflow_3d_str": "--",
+                "inflow_5d_str": "--",
+                "vol": 0,
+                "board_code": "",
+                "board_name": "--",
+                "board_mainline_score": 55.0,
+                "board_lifecycle": {"stage": "neutral", "label": "震荡轮动", "short_label": "轮动"},
+            }
+
+    cand_list = list(candidates.values())
+    total_count = len(cand_list)
+    if total_count == 0:
+        if progress_callback:
+            progress_callback(0, 0, 0, 100.0)
+        return []
+
+    def _eval_one(item: dict[str, Any]) -> dict[str, Any] | None:
+        code = item["code"]
+        try:
+            df = fetch_security_kline(code, category="day", count=260, force_refresh=force_refresh)
+            if df is None or len(df) < 30:
+                return None
+            closes = df["close"].astype(float).values
+            amts = df["amount"].astype(float).values if "amount" in df.columns else df["volume"].astype(float).values * closes
+            latest_close = float(closes[-1])
+            prev_close = float(closes[-2]) if len(closes) >= 2 else latest_close
+            chg_pct = item["change_pct"] if item["price"] > 0 else (
+                round((latest_close - prev_close) / prev_close * 100.0, 2) if prev_close > 0 else 0.0
+            )
+            ma20_arr = MA(closes, 20)
+            ma20_val = float(ma20_arr[-1]) if not np.isnan(ma20_arr[-1]) else latest_close
+            win_amt = min(250, len(amts))
+            amt_ma250 = float(np.mean(amts[-win_amt:])) if win_amt > 0 else 0.0
+            amt_ratio = round(float(amts[-1] / amt_ma250), 2) if amt_ma250 > 0 else 1.0
+
+            analyser = ChanlunAnalyser(frequency="DAILY")
+            cl_res = analyser.process_klines(df)
+            mmds = getattr(cl_res, "mmds", None) or []
+            n_bars = len(df)
+
+            recent_buy = None
+            recent_buy_idx = -1
+            days_ago = 999
+            has_recent_sell = False
+            for mmd in reversed(mmds):
+                bi = getattr(mmd, "bi", None)
+                if bi is None or not getattr(bi, "end", None):
+                    continue
+                k_obj = getattr(bi.end, "k", None)
+                idx = int(getattr(k_obj, "k_index", -1)) if k_obj is not None else -1
+                if idx < 0 or idx >= n_bars:
+                    continue
+                m_type = str(getattr(getattr(mmd, "mmd_type", None), "value", "")).lower()
+                gap = n_bars - 1 - idx
+                if "sell" in m_type and gap <= 3:
+                    has_recent_sell = True
+                elif "buy" in m_type and recent_buy is None and gap <= max(15, lookback_bars):
+                    recent_buy = mmd
+                    recent_buy_idx = idx
+                    days_ago = gap
+
+            if has_recent_sell:
+                return None
+
+            bis = getattr(cl_res, "bis", None) or []
+            last_bi_dir = str(getattr(getattr(bis[-1], "direction", None), "value", "")).lower() if bis else ""
+            above_ma20 = latest_close >= ma20_val * 0.985
+
+            if recent_buy is None and not (above_ma20 and last_bi_dir == "up"):
+                return None
+
+            # 4D Certainty Score (0-100)
+            b_score = float(item["board_mainline_score"])
+            b_stage = str((item["board_lifecycle"] or {}).get("stage", "neutral"))
+            s_mainline = min(30.0, b_score * 0.28 + (6.0 if b_stage == "surge" else (4.0 if b_stage == "launch" else 0.0)))
+
+            m1 = float(item["main_net_amount"])
+            m3 = float(item["main_net_3d"])
+            m5 = float(item["main_net_5d"])
+            s_capital = (10.0 if m1 > 0 else 0.0) + (8.0 if m3 > 0 else 0.0) + (4.0 if m5 > 0 else 0.0)
+            s_capital += (8.0 if amt_ratio >= 1.1 else (5.0 if amt_ratio >= 0.9 else 0.0))
+
+            if recent_buy is not None:
+                b_type = str(getattr(getattr(recent_buy, "mmd_type", None), "value", "2buy")).upper()
+                s_trend = 25.0 if ("3BUY" in b_type or "2BUY" in b_type) else 20.0
+                sig_label = f"资金确认·日线{b_type}"
+                trig_idx = recent_buy_idx
+                trig_dt = str(df["datetime"].iloc[trig_idx])[:10]
+                trig_price = float(closes[trig_idx])
+                since_chg = round((latest_close - trig_price) / trig_price * 100.0, 2) if trig_price > 0 else 0.0
+            else:
+                s_trend = 16.0
+                sig_label = "主线多头·回踩承接"
+                days_ago = 0
+                trig_dt = str(df["datetime"].iloc[-1])[:10]
+                trig_price = latest_close
+                since_chg = 0.0
+
+            s_entry = 15.0 if (-2.0 <= chg_pct <= 6.5) else (8.0 if chg_pct < 9.5 else 3.0)
+            certainty_score = round(min(100.0, s_mainline + s_capital + s_trend + s_entry), 1)
+            if certainty_score < 56.0:
+                return None
+
+            lc_short = (item["board_lifecycle"] or {}).get("short_label", "轮动")
+            pat_desc = (
+                f"四维分{certainty_score:.0f} | 主线:{item['board_name']}({lc_short}) | "
+                f"量比MA250:{amt_ratio:.2f}x | 主力1日:{item['inflow_1d_str']}/3日:{item['inflow_3d_str']} | {sig_label}"
+            )
+            return {
+                "code": code,
+                "symbol": code,
+                "name": item["name"],
+                "price": round(latest_close, 2),
+                "change_pct": round(chg_pct, 2),
+                "latest_change_pct": round(chg_pct, 2),
+                "since_signal_pct": since_chg,
+                "volume": item["vol"] or int(df["volume"].iloc[-1]),
+                "amount_yi": item["amount_yi"] or round(float(amts[-1]) / 1e8, 2),
+                "total_mv_yi": item["total_mv_yi"],
+                "market_cap_yi": item["total_mv_yi"],
+                "market_cap_str": f"{item['total_mv_yi']:.1f}亿" if item["total_mv_yi"] > 0 else "--",
+                "signal_date": trig_dt,
+                "trigger_date": trig_dt,
+                "days_ago": days_ago,
+                "status_label": sig_label,
+                "pattern_status": f"🔥四维{certainty_score:.0f}分 · {sig_label}",
+                "latest_pattern_status": f"量比MA250 {amt_ratio:.2f}x",
+                "pattern_full_desc": pat_desc,
+                "patterns": [f"四维{certainty_score:.0f}分", sig_label, f"{item['board_name']}({lc_short})"],
+                "board_code": item["board_code"],
+                "board_name": item["board_name"],
+                "industry": item["board_name"],
+                "main_net_amount": m1,
+                "main_net_3d": m3,
+                "main_net_5d": m5,
+                "inflow_1d_str": item["inflow_1d_str"],
+                "inflow_3d_str": item["inflow_3d_str"],
+                "inflow_5d_str": item["inflow_5d_str"],
+                "flow_1d_str": item["inflow_1d_str"],
+                "flow_3d_str": item["inflow_3d_str"],
+                "flow_5d_str": item["inflow_5d_str"],
+                "certainty_score": certainty_score,
+                "amt_ratio_ma250": amt_ratio,
+                "lifecycle_label": (item["board_lifecycle"] or {}).get("label", "震荡轮动"),
+                "strategy": "mainline_capital_chanlun",
+                "period": p_clean,
+            }
+        except Exception as e:
+            logger.debug("mainline_capital_chanlun eval failed for %s: %s", code, e)
+            return None
+
+    matched: list[dict[str, Any]] = []
+    processed = 0
+    with ThreadPoolExecutor(max_workers=min(12, max(1, total_count))) as pool:
+        futs = {pool.submit(_eval_one, item): item["code"] for item in cand_list}
+        for fut in as_completed(futs):
+            if stop_event is not None and stop_event.is_set():
+                for f in futs:
+                    f.cancel()
+                break
+            processed += 1
+            try:
+                r = fut.result()
+                if r is not None:
+                    matched.append(r)
+            except Exception:
+                pass
+            if progress_callback and (processed == 1 or processed % 3 == 0 or processed == total_count):
+                progress_callback(processed, total_count, len(matched), round(processed / total_count * 100.0, 1))
+
+    matched.sort(key=lambda x: (-float(x.get("certainty_score") or 0.0), -float(x.get("main_net_amount") or 0.0)))
+    if not is_custom and (stop_event is None or not stop_event.is_set()):
+        _save_cache("mainline_capital_chanlun", universe, total_count, matched, period=p_clean)
+    return matched
+
+
 def scan_market_strategy(
     strategy_name: str, 
     symbols: list[str] | None = None,
@@ -2025,6 +2306,18 @@ def scan_market_strategy(
     """Scan market universe against strategy using real TDX historical bars with multi-threaded concurrency."""
     if not strategy_name or strategy_name.strip() in ("", "default"):
         strategy_name = "chanlun_resonance"
+
+    if strategy_name == "mainline_capital_chanlun":
+        return _scan_mainline_capital_chanlun(
+            symbols=symbols,
+            universe=universe,
+            period=period,
+            lookback_bars=lookback_bars,
+            use_cache=use_cache,
+            force_refresh=force_refresh,
+            progress_callback=progress_callback,
+            stop_event=stop_event,
+        )
 
     if strategy_name == "chanlun_resonance" and (not period or period in ("DAY", "")):
         period = "MONTH_WEEK_DAY_3BUY"
