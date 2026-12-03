@@ -189,7 +189,7 @@ def _ensure_stock_names_map():
                                 py = pinyin_dict.get(c) or pinyin_dict.get(c.lstrip("0")) or name_to_pinyin_fallback(n)
                                 _SYMBOL_NAME_MAP[c] = n
                                 _SYMBOL_PINYIN_MAP[c] = py
-                                m = "SH" if c.startswith(("60", "68", "99")) else ("BJ" if c.startswith(("8", "4")) else "SZ")
+                                m = "SH" if c.startswith(("50", "51", "52", "56", "58", "60", "68", "99")) else ("BJ" if c.startswith(("8", "4")) else "SZ")
                                 _ALL_STOCKS_MAP[c] = {
                                     "symbol": c,
                                     "code": c,
@@ -313,7 +313,7 @@ def get_stock_name(symbol: str) -> str:
 
     # 3. Direct Tencent quote lookup (fast, single symbol query)
     try:
-        pfx = "sh" if clean_sym.startswith(("6", "9")) else ("bj" if clean_sym.startswith(("8", "4")) else "sz")
+        pfx = "sh" if clean_sym.startswith(("5", "6", "9")) else ("bj" if clean_sym.startswith(("8", "4")) else "sz")
         url = f"https://qt.gtimg.cn/q=s_{pfx}{clean_sym}"
         req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
         with urlopen_safe(req, timeout=2.5) as resp:

@@ -66,9 +66,9 @@ def _get_market_suffix(sym: str) -> tuple[str, str]:
         return "SH", f"{clean_sym}.SH"
     if clean_sym.startswith("88"):
         return "HY", f"{clean_sym}.HY"
-    elif clean_sym.startswith(("60", "68", "99")):
+    elif clean_sym.startswith(("50", "51", "52", "56", "58", "60", "68", "99")):
         return "SH", f"{clean_sym}.SH"
-    elif clean_sym.startswith(("00", "30", "399")):
+    elif clean_sym.startswith(("00", "15", "16", "18", "30", "399")):
         return "SZ", f"{clean_sym}.SZ"
     elif clean_sym.startswith(("4", "83", "87", "92")):
         return "BJ", f"{clean_sym}.BJ"
@@ -127,7 +127,7 @@ def _get_stock_capital_shares(clean_sym: str) -> tuple[float, float]:
     try:
         from easy_tdx.market_data import _get_or_create_client
         from easy_tdx.models.enums import Market
-        mkt = Market.SH if (clean_sym.startswith(("6", "9")) or clean_sym.startswith("688")) else Market.SZ
+        mkt = Market.SH if (clean_sym.startswith(("5", "6", "9")) or clean_sym.startswith("688")) else Market.SZ
         cli = _get_or_create_client()
         df_f = cli.get_finance_info(mkt, clean_sym)
         if df_f is not None and not df_f.empty:
@@ -179,7 +179,7 @@ def _resolve_stock_board_info(code: str, raw_sym: str = "") -> dict[str, str]:
     try:
         from easy_tdx.market_overview import _get_or_create_mac_client
         mac = _get_or_create_mac_client()
-        mkt = 1 if (clean.startswith(("6", "9")) or raw_sym.upper().endswith("SH")) else 0
+        mkt = 1 if (clean.startswith(("5", "6", "9")) or raw_sym.upper().endswith("SH")) else 0
         df = mac.get_belong_board(mkt, clean)
         if df is not None and not df.empty:
             for _, row in df.iterrows():
@@ -780,7 +780,7 @@ def get_kline(
                 from easy_tdx.codec.bitmap import FieldBit
                 mac = _get_or_create_mac_client()
                 fields = [FieldBit.PE_DYNAMIC, FieldBit.PE_TTM, FieldBit.PE_STATIC]
-                mac_mkt = 1 if (clean_sym.startswith(("6", "9")) or raw_sym.upper().endswith("SH")) else 0
+                mac_mkt = 1 if (clean_sym.startswith(("5", "6", "9")) or raw_sym.upper().endswith("SH")) else 0
                 df_pe = mac.get_stock_quotes([(mac_mkt, clean_sym)], fields=fields)
                 if df_pe is not None and not df_pe.empty:
                     row_pe = df_pe.iloc[0]
@@ -820,7 +820,7 @@ def get_kline(
                 + FieldBit.MAIN_NET_5D_AMOUNT
                 + FieldBit.MAIN_NET_10D_AMOUNT
             )
-            mac_mkt = 1 if (clean_sym.startswith(("6", "9")) or raw_sym.upper().endswith("SH")) else 0
+            mac_mkt = 1 if (clean_sym.startswith(("5", "6", "9")) or raw_sym.upper().endswith("SH")) else 0
             df_q = mac.get_stock_quotes([(mac_mkt, clean_sym)], fields=fields)
             if df_q is not None and not df_q.empty:
                 row_q = df_q.iloc[0]

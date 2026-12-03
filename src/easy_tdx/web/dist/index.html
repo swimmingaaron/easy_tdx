@@ -30900,11 +30900,26 @@ window.renderTsChanlunDiagnosis = function(pane, cleanCode, sName, data) {
 
             let subSeries = [];
             let subYAxis = {};
+            let amountMa250 = [];
 
             if (isSubAmount) {
                 const amountsData = (uc.amounts && uc.amounts.length > 0)
                     ? uc.amounts
                     : (volumes.map(v => [v[0], v[1] * (candles[v[0]] ? candles[v[0]][1] : 0), v[2]]));
+                const ma250Period = 250;
+                let ma250Sum = 0;
+                const amtRawVals = amountsData.map(v => Number(v[1] || 0));
+                amountMa250 = new Array(amtRawVals.length).fill(null);
+                for (let i = 0; i < amtRawVals.length; i++) {
+                    ma250Sum += amtRawVals[i];
+                    if (i >= ma250Period) {
+                        ma250Sum -= amtRawVals[i - ma250Period];
+                    }
+                    if (i >= ma250Period - 1) {
+                        amountMa250[i] = +(ma250Sum / ma250Period).toFixed(2);
+                    }
+                }
+                const ma250Color = isDark ? '#fbbf24' : '#d97706';
                 subSeries = [
                     {
                         name: '成交额',
@@ -30921,6 +30936,18 @@ window.renderTsChanlunDiagnosis = function(pane, cleanCode, sName, data) {
                         })),
                         barWidth: '55%',
                         barMaxWidth: 14
+                    },
+                    {
+                        name: '成交额MA250',
+                        type: 'line',
+                        xAxisIndex: 1,
+                        yAxisIndex: 1,
+                        data: amountMa250,
+                        showSymbol: false,
+                        animation: false,
+                        z: 5,
+                        lineStyle: { width: 1.5, color: ma250Color },
+                        itemStyle: { color: ma250Color }
                     }
                 ];
                 subYAxis = {
@@ -31606,10 +31633,13 @@ window.renderTsChanlunDiagnosis = function(pane, cleanCode, sName, data) {
             let finalYMin = undefined;
             let finalYMax = undefined;
             if (visMinL !== Infinity && visMaxH !== -Infinity) {
-                const span = Math.max(0.01, visMaxH - visMinL);
+                const isLowPrice = visMaxH < 10 && (visMaxH - visMinL) < 0.5;
+                const yDec = isLowPrice ? 3 : 2;
+                const minStep = isLowPrice ? 0.002 : 0.01;
+                const span = Math.max(minStep, visMaxH - visMinL);
                 const pad = span * 0.06;
-                finalYMin = Math.max(0.01, +(visMinL - pad).toFixed(2));
-                finalYMax = +(visMaxH + pad).toFixed(2);
+                finalYMin = Math.max(0.001, +(visMinL - pad).toFixed(yDec));
+                finalYMax = +(visMaxH + pad).toFixed(yDec);
             }
 
             // 地图分层(LOD)计算当前缩放区间可视K线数
@@ -31890,7 +31920,19 @@ window.renderTsChanlunDiagnosis = function(pane, cleanCode, sName, data) {
                         `;
 
                         let subHtml = '';
-                        if (isSubRsi && rsiData.rsi6) {
+                        if (isSubAmount && amountMa250 && amountMa250[idx] != null) {
+                            const ma250Val = Number(amountMa250[idx]);
+                            let ma250Str = '--';
+                            if (ma250Val >= 1e8) ma250Str = `${(ma250Val / 1e8).toFixed(2)}亿`;
+                            else if (ma250Val >= 1e4) ma250Str = `${(ma250Val / 1e4).toFixed(0)}万`;
+                            else if (ma250Val > 0) ma250Str = `${ma250Val.toFixed(0)}元`;
+                            subHtml = `
+                                <div style="display: flex; justify-content: space-between; margin-top: 4px; padding-top: 4px; border-top: 1px dashed ${splitColor}; font-size: 11px; font-family: 'JetBrains Mono', Consolas, monospace;">
+                                    <span style="color: ${isDark ? '#fbbf24' : '#d97706'}; font-weight: 600;">成交额MA250:</span>
+                                    <b style="color: ${isDark ? '#fbbf24' : '#d97706'}; text-align: right;">${ma250Str}</b>
+                                </div>
+                            `;
+                        } else if (isSubRsi && rsiData.rsi6) {
                             const r6 = rsiData.rsi6[idx];
                             const r12 = rsiData.rsi12[idx];
                             const r24 = rsiData.rsi24[idx];

@@ -943,10 +943,17 @@ class ChanlunUnifiedResonancePlotter:
             amts = base_df["amount"].values if "amount" in base_df.columns else (base_df["volume"].values * base_df["close"].values)
             cl_arr = base_df["close"].values
             op_arr = base_df["open"].values
+            amt_yi_vals = []
             for i in range(n_bars):
                 amt_val = float(amts[i]) / 1e8 if (pd.notna(amts[i]) and float(amts[i]) > 0) else (float(base_df["volume"].iloc[i] * cl_arr[i]) / 1e8)
+                amt_yi_vals.append(amt_val)
                 c_amt = "#f23645" if cl_arr[i] >= op_arr[i] else "#089981"
                 ax_macd.bar(i, amt_val, color=c_amt, width=0.5, alpha=0.85)
+
+            if n_bars >= 250:
+                amt_ma250 = pd.Series(amt_yi_vals).rolling(250).mean().values
+                ax_macd.plot(range(n_bars), amt_ma250, color="#fbbf24", linewidth=1.3, label="MA250", zorder=5)
+                ax_macd.legend(loc="upper left", facecolor="#181b27", edgecolor="#363c4e", fontsize=7.5, labelcolor="#fbbf24", framealpha=0.8)
 
             ax_macd.set_ylabel("成交额 (亿元)", color="#94a3b8", fontsize=8.5)
             ax_macd.tick_params(axis="y", labelcolor="#94a3b8", labelsize=8)

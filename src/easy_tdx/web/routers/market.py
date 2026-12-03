@@ -36,7 +36,7 @@ def _fetch_stock_suggest_sync(query: str) -> list[dict[str, str]]:
             m = str(it.get("market") or "").upper()
             c = str(it.get("code") or "")
             if not m:
-                m = "SH" if c.startswith(("6", "9")) else ("BJ" if c.startswith(("8", "4")) else "SZ")
+                m = "SH" if c.startswith(("5", "6", "9")) else ("BJ" if c.startswith(("8", "4")) else "SZ")
             results.append(
                 {
                     "code": c,

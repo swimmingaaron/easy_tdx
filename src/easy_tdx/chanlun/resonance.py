@@ -124,7 +124,7 @@ def calculate_inflow_data(
                     + FieldBit.MAIN_NET_3D_AMOUNT
                     + FieldBit.MAIN_NET_5D_AMOUNT
                 )
-                mac_mkt = 1 if (clean_code.startswith(("6", "9")) or clean_code.startswith("sh")) else 0
+                mac_mkt = 1 if (clean_code.startswith(("5", "6", "9")) or clean_code.startswith("sh")) else 0
                 df_q = mac.get_stock_quotes([(mac_mkt, clean_code)], fields=fields)
                 if df_q is not None and not df_q.empty:
                     row_q = df_q.iloc[0]

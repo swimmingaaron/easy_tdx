@@ -148,15 +148,21 @@ def _get_market(symbol: str) -> Market:
     # Specific standard Shanghai index codes and 88xxxx industry/concept board indices
     if sym in ("999999", "999998", "999997"):
         return Market.SH
-    if sym.startswith(("60", "68", "99", "88")):
+    # 上交所标的：主板(60)、科创板(68)、上证指数(99)、通达信板块指数(88)、上交所ETF/基金(50/51/52/56/58)
+    if sym.startswith(("50", "51", "52", "56", "58", "60", "68", "99", "88")):
         return Market.SH
-    elif sym.startswith(("00", "30", "399")):
+    elif sym.startswith(("00", "15", "16", "18", "30", "399")):
         return Market.SZ
     elif sym.startswith(("4", "83", "87", "92", "899")):
         return Market.BJ
     elif sym.startswith("8") and not sym.startswith("88"):
         return Market.BJ
     return Market.SZ
+
+
+def _is_fund_or_etf_symbol(clean_sym: str) -> bool:
+    """Detect if symbol is an A-share ETF/LOF/fund (3-decimal price precision)."""
+    return len(clean_sym) == 6 and clean_sym.startswith(("50", "51", "52", "56", "58", "15", "16", "18"))
 
 def _is_board_symbol(clean_sym: str) -> bool:
     """Detect if symbol is an industry/concept board index (e.g. 881376, 880472, 880xxx, 881xxx)."""
@@ -501,10 +507,11 @@ def _fetch_raw_tdx_kline(
             else:
                 res_df["datetime"] = [d.strftime("%Y-%m-%d") for d in pd.date_range(end=pd.Timestamp.now(), periods=len(bdf), freq="B")]
 
-            res_df["open"] = pd.to_numeric(bdf["open"], errors="coerce").fillna(0.0).round(2)
-            res_df["high"] = pd.to_numeric(bdf["high"], errors="coerce").fillna(0.0).round(2)
-            res_df["low"] = pd.to_numeric(bdf["low"], errors="coerce").fillna(0.0).round(2)
-            res_df["close"] = pd.to_numeric(bdf["close"], errors="coerce").fillna(0.0).round(2)
+            price_dec = 3 if _is_fund_or_etf_symbol(clean_sym) else 2
+            res_df["open"] = pd.to_numeric(bdf["open"], errors="coerce").fillna(0.0).round(price_dec)
+            res_df["high"] = pd.to_numeric(bdf["high"], errors="coerce").fillna(0.0).round(price_dec)
+            res_df["low"] = pd.to_numeric(bdf["low"], errors="coerce").fillna(0.0).round(price_dec)
+            res_df["close"] = pd.to_numeric(bdf["close"], errors="coerce").fillna(0.0).round(price_dec)
             res_df["volume"] = pd.to_numeric(bdf["vol"] if "vol" in bdf.columns else bdf.get("volume", 0), errors="coerce").fillna(0).astype(int)
             res_df["amount"] = pd.to_numeric(bdf["amount"], errors="coerce").fillna(0.0).round(2)
             return res_df.sort_values(by="datetime").reset_index(drop=True)
@@ -548,10 +555,11 @@ def _fetch_raw_tdx_kline(
             else:
                 res_df["datetime"] = [d.strftime("%Y-%m-%d") for d in pd.date_range(end=pd.Timestamp.now(), periods=len(df), freq="B")]
 
-            res_df["open"] = pd.to_numeric(df["open"], errors="coerce").fillna(0.0).round(2)
-            res_df["high"] = pd.to_numeric(df["high"], errors="coerce").fillna(0.0).round(2)
-            res_df["low"] = pd.to_numeric(df["low"], errors="coerce").fillna(0.0).round(2)
-            res_df["close"] = pd.to_numeric(df["close"], errors="coerce").fillna(0.0).round(2)
+            price_dec = 3 if _is_fund_or_etf_symbol(clean_sym) else 2
+            res_df["open"] = pd.to_numeric(df["open"], errors="coerce").fillna(0.0).round(price_dec)
+            res_df["high"] = pd.to_numeric(df["high"], errors="coerce").fillna(0.0).round(price_dec)
+            res_df["low"] = pd.to_numeric(df["low"], errors="coerce").fillna(0.0).round(price_dec)
+            res_df["close"] = pd.to_numeric(df["close"], errors="coerce").fillna(0.0).round(price_dec)
             res_df["volume"] = pd.to_numeric(df["vol"] if "vol" in df.columns else df["volume"], errors="coerce").fillna(0).astype(int)
             res_df["amount"] = pd.to_numeric(df["amount"] if "amount" in df.columns else (res_df["volume"] * res_df["close"]), errors="coerce").fillna(0.0).round(2)
 

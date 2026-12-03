@@ -136,7 +136,7 @@ def _parse_stock_symbol(code: str) -> Tuple[str, Market, str, bool]:
     ):
         mkt = Market.BJ
         pfx = "BJ"
-    elif has_sh or (not has_sz and clean_code.startswith(("60", "68", "99", "88"))):
+    elif has_sh or (not has_sz and clean_code.startswith(("50", "51", "52", "56", "58", "60", "68", "99", "88"))):
         mkt = Market.SH
         pfx = "SH"
     else:

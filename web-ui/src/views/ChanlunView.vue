@@ -1697,22 +1697,49 @@ function buildChanlunOption(d: ChanlunResonanceResponse, winKey?: 'left' | 'w2' 
     : { exp12: calcClientEMA(12), exp50: calcClientEMA(50) }
 
   const subSeries: any[] = []
+  let amountMa250: (number | null)[] = []
   if (isSubAmount) {
     const amountsData = (uc.amounts && uc.amounts.length > 0)
       ? uc.amounts
       : (uc.volumes || []).map((v) => [v[0], v[1] * (uc.candles[v[0]] ? uc.candles[v[0]][1] : 0), v[2]] as [number, number, number])
-    subSeries.push({
-      name: '成交额',
-      type: 'bar',
-      xAxisIndex: 1,
-      yAxisIndex: 1,
-      data: amountsData.map((v) => ({
-        value: v[1],
-        itemStyle: { color: v[2] >= 0 ? '#ef4146' : '#089981' },
-      })),
-      barWidth: '55%',
-      barMaxWidth: 14,
-    })
+    const ma250Period = 250
+    let ma250Sum = 0
+    const amtRawVals = amountsData.map((v) => Number(v[1] || 0))
+    amountMa250 = new Array(amtRawVals.length).fill(null)
+    for (let i = 0; i < amtRawVals.length; i++) {
+      ma250Sum += amtRawVals[i]
+      if (i >= ma250Period) {
+        ma250Sum -= amtRawVals[i - ma250Period]
+      }
+      if (i >= ma250Period - 1) {
+        amountMa250[i] = Number((ma250Sum / ma250Period).toFixed(2))
+      }
+    }
+    subSeries.push(
+      {
+        name: '成交额',
+        type: 'bar',
+        xAxisIndex: 1,
+        yAxisIndex: 1,
+        data: amountsData.map((v) => ({
+          value: v[1],
+          itemStyle: { color: v[2] >= 0 ? '#ef4146' : '#089981' },
+        })),
+        barWidth: '55%',
+        barMaxWidth: 14,
+      },
+      {
+        name: '成交额MA250',
+        type: 'line',
+        xAxisIndex: 1,
+        yAxisIndex: 1,
+        data: amountMa250,
+        showSymbol: false,
+        z: 5,
+        lineStyle: { width: 1.5, color: '#fbbf24' },
+        itemStyle: { color: '#fbbf24' },
+      },
+    )
   } else if (isSubInflow) {
     const amountsData = (uc.amounts && uc.amounts.length > 0)
       ? uc.amounts
@@ -2236,6 +2263,15 @@ function buildChanlunOption(d: ChanlunResonanceResponse, winKey?: 'left' | 'w2' 
             <span style="color:#38BDF8; margin-left:8px;">MA5: <b>${formatFlow(m5)}</b></span>
             <span style="color:#C084FC; margin-left:8px;">MA10: <b>${formatFlow(m10)}</b></span>
           </div>`
+        } else if (isSubAmount && amountMa250[idx] != null) {
+          const ma250Val = Number(amountMa250[idx])
+          let ma250Str = '--'
+          if (ma250Val >= 1e8) ma250Str = `¥${(ma250Val / 1e8).toFixed(2)}亿`
+          else if (ma250Val >= 1e4) ma250Str = `¥${(ma250Val / 1e4).toFixed(1)}万`
+          else if (ma250Val > 0) ma250Str = `¥${ma250Val.toFixed(0)}元`
+          html += `<div style="color:#fbbf24; margin-top:3px; font-size:11px;">
+            <span>成交额MA250: <b>${ma250Str}</b></span>
+          </div>`
         }
 
         return `<div style="width: 100%; box-sizing: border-box; white-space: normal; word-break: break-word; overflow-wrap: anywhere;">${html}</div>`
@@ -2248,7 +2284,7 @@ function buildChanlunOption(d: ChanlunResonanceResponse, winKey?: 'left' | 'w2' 
         highBiLegendName,
         midBiLegendName,
         lowBiLegendName,
-        ...(isSubAmount ? ['成交额'] : []),
+        ...(isSubAmount ? ['成交额', '成交额MA250'] : []),
         ...(isSubInflow ? ['主力净流入', '流入MA3', '流入MA5', '流入MA10'] : []),
         ...(isSubMacd ? ['MACD', 'DIF', 'DEA'] : []),
         ...(isSubRsi ? ['RSI6', 'RSI12', 'RSI24'] : []),
@@ -2262,6 +2298,7 @@ function buildChanlunOption(d: ChanlunResonanceResponse, winKey?: 'left' | 'w2' 
         [midBiLegendName]: showMidBi.value,
         [lowBiLegendName]: showLowBi.value,
         成交额: true,
+        成交额MA250: true,
         主力净流入: true,
         流入MA3: true,
         流入MA5: true,
