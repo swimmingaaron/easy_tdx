@@ -3050,35 +3050,91 @@
             </div>
 
             <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
-                <div class="glass-card p-5 rounded-2xl">
-                    <p class="text-xs text-slate-400">市场情绪温度计 (0~100)</p>
-                    <h3 class="text-3xl font-extrabold text-cyan-400 mt-1 font-mono" id="sentiment-score">68.5 <span
-                            class="text-sm text-slate-400 font-normal">/ 100</span></h3>
-                    <span id="sentiment-tag"
-                        class="inline-block mt-2 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-cyan-950 text-cyan-400 border border-cyan-800">主升期
-                        · 顺势参与</span>
-                </div>
-                <div class="glass-card p-5 rounded-2xl">
-                    <p class="text-xs text-slate-400">全市场涨跌统计</p>
-                    <div class="flex items-baseline space-x-3 mt-1 font-mono">
-                        <span id="market-up-count" class="text-2xl font-bold text-rose-500">↑ 3,280</span>
-                        <span id="market-down-count" class="text-lg font-bold text-emerald-400">↓ 1,640</span>
+                <div class="glass-card p-4 sm:p-5 rounded-2xl flex items-stretch justify-between gap-3">
+                    <div class="shrink-0 flex flex-col justify-between">
+                        <p class="text-xs text-slate-400">市场情绪温度计 (0~100)</p>
+                        <h3 class="text-3xl font-extrabold text-cyan-400 mt-1 font-mono" id="sentiment-score">68.5 <span
+                                class="text-sm text-slate-400 font-normal">/ 100</span></h3>
+                        <span id="sentiment-tag"
+                            class="inline-block mt-2 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-cyan-950 text-cyan-400 border border-cyan-800 whitespace-nowrap">主升期
+                            · 顺势参与</span>
                     </div>
-                    <p id="market-ratio" class="text-xs text-slate-500 mt-2">涨跌比: 2.00 (多头情绪高涨)</p>
-                </div>
-                <div class="glass-card p-5 rounded-2xl">
-                    <p class="text-xs text-slate-400">涨停 / 炸板率</p>
-                    <div class="flex items-baseline space-x-3 mt-1 font-mono">
-                        <span id="zt-count-label" class="text-2xl font-bold text-rose-500">72 涨停</span>
-                        <span id="zt-broken-label" class="text-sm font-semibold text-amber-400">12.5% 炸板</span>
+                    <div class="flex-1 min-w-[125px] flex flex-col justify-between pl-2 border-l border-slate-800/40 dark:border-slate-700/50">
+                        <div class="flex items-center justify-between text-[10px] font-mono leading-none mb-1 gap-1">
+                            <span id="sentiment-hist-label" class="text-slate-400 font-sans shrink-0" title="按住向右拖动查看更多历史数据，滚轮缩放，双击回到最新">近1月 · 可右拖</span>
+                            <span id="sentiment-trend-hover" class="text-cyan-400 font-semibold truncate text-right">--</span>
+                        </div>
+                        <div id="sentiment-history-chart" class="w-full flex-1 min-h-[70px] relative select-none cursor-grab" title="按住向右拖动查看更早历史情绪曲线，滚轮缩放，双击恢复最新"></div>
+                        <div class="flex items-center justify-between text-[9px] font-mono text-slate-500 leading-none mt-0.5">
+                            <span id="sentiment-hist-start">--</span>
+                            <span id="sentiment-hist-mid">--</span>
+                            <span id="sentiment-hist-end">--</span>
+                        </div>
                     </div>
-                    <p id="zt-dt-ladder-label" class="text-xs text-slate-500 mt-2">跌停 2 家 · 连板梯队高度 5 连板</p>
                 </div>
-                <div class="glass-card p-5 rounded-2xl">
-                    <p class="text-xs text-slate-400">两市总成交额</p>
-                    <h3 id="total-turnover-label" class="text-2xl font-bold text-white mt-1 font-mono">16,472 <span
-                            class="text-xs text-slate-400 font-normal">亿元</span></h3>
-                    <p id="turnover-diff-label" class="text-xs text-emerald-400 mt-2 font-mono">较昨日缩量 -2,085 亿</p>
+                <div class="glass-card p-4 sm:p-5 rounded-2xl flex items-stretch justify-between gap-3">
+                    <div class="shrink-0 flex flex-col justify-between">
+                        <p class="text-xs text-slate-400">全市场涨跌统计</p>
+                        <div class="flex items-baseline space-x-2.5 mt-1 font-mono whitespace-nowrap">
+                            <span id="market-up-count" class="text-2xl font-bold text-rose-500">↑ 3,280</span>
+                            <span id="market-down-count" class="text-lg font-bold text-emerald-400">↓ 1,640</span>
+                        </div>
+                        <p id="market-ratio" class="text-xs text-slate-500 mt-2 whitespace-nowrap">涨跌比: 2.00 (多头情绪高涨)</p>
+                    </div>
+                    <div class="flex-1 min-w-[115px] flex flex-col justify-between pl-2 border-l border-slate-800/40 dark:border-slate-700/50">
+                        <div class="flex items-center justify-between text-[10px] font-mono leading-none mb-1 gap-1">
+                            <span id="breadth-hist-label" class="text-slate-400 font-sans shrink-0" title="红线=上涨家数，绿线=下跌家数；按住向右拖动查看历史，滚轮缩放，双击回今">近1月 · 可右拖</span>
+                            <span id="breadth-trend-hover" class="text-rose-400 font-semibold truncate text-right">--</span>
+                        </div>
+                        <div id="breadth-history-chart" class="w-full flex-1 min-h-[70px] relative select-none cursor-grab" title="红线=上涨，绿线=下跌；按住向右拖动查看历史，滚轮缩放，双击回最新"></div>
+                        <div class="flex items-center justify-between text-[9px] font-mono text-slate-500 leading-none mt-0.5">
+                            <span id="breadth-hist-start">--</span>
+                            <span id="breadth-hist-mid">--</span>
+                            <span id="breadth-hist-end">--</span>
+                        </div>
+                    </div>
+                </div>
+                <div class="glass-card p-4 sm:p-5 rounded-2xl flex items-stretch justify-between gap-3">
+                    <div class="shrink-0 flex flex-col justify-between">
+                        <p class="text-xs text-slate-400">涨停 / 炸板率</p>
+                        <div class="flex items-baseline space-x-2.5 mt-1 font-mono whitespace-nowrap">
+                            <span id="zt-count-label" class="text-2xl font-bold text-rose-500">72 涨停</span>
+                            <span id="zt-broken-label" class="text-sm font-semibold text-amber-400">12.5% 炸板</span>
+                        </div>
+                        <p id="zt-dt-ladder-label" class="text-xs text-slate-500 mt-2 whitespace-nowrap">跌停 2 家 · 连板梯队高度 5 连板</p>
+                    </div>
+                    <div class="flex-1 min-w-[115px] flex flex-col justify-between pl-2 border-l border-slate-800/40 dark:border-slate-700/50">
+                        <div class="flex items-center justify-between text-[10px] font-mono leading-none mb-1 gap-1">
+                            <span id="limits-hist-label" class="text-slate-400 font-sans shrink-0" title="红线=涨停家数，绿线=跌停家数，黄虚线=炸板率%；按住向右拖动查看历史，滚轮缩放，双击回今">近1月 · 可右拖</span>
+                            <span id="limits-trend-hover" class="text-amber-400 font-semibold truncate text-right">--</span>
+                        </div>
+                        <div id="limits-history-chart" class="w-full flex-1 min-h-[70px] relative select-none cursor-grab" title="红线=涨停，绿线=跌停，黄虚线=炸板率%；按住向右拖动查看历史，滚轮缩放，双击回最新"></div>
+                        <div class="flex items-center justify-between text-[9px] font-mono text-slate-500 leading-none mt-0.5">
+                            <span id="limits-hist-start">--</span>
+                            <span id="limits-hist-mid">--</span>
+                            <span id="limits-hist-end">--</span>
+                        </div>
+                    </div>
+                </div>
+                <div class="glass-card p-4 sm:p-5 rounded-2xl flex items-stretch justify-between gap-3">
+                    <div class="shrink-0 flex flex-col justify-between">
+                        <p class="text-xs text-slate-400">两市总成交额</p>
+                        <h3 id="total-turnover-label" class="text-2xl font-bold text-white mt-1 font-mono whitespace-nowrap">16,472 <span
+                                class="text-xs text-slate-400 font-normal">亿元</span></h3>
+                        <p id="turnover-diff-label" class="text-xs text-emerald-400 mt-2 font-mono whitespace-nowrap">较昨日缩量 -2,085 亿</p>
+                    </div>
+                    <div class="flex-1 min-w-[115px] flex flex-col justify-between pl-2 border-l border-slate-800/40 dark:border-slate-700/50">
+                        <div class="flex items-center justify-between text-[10px] font-mono leading-none mb-1 gap-1">
+                            <span id="turnover-hist-label" class="text-slate-400 font-sans shrink-0" title="沪深两市真实日成交额走势；按住向右拖动查看历史，滚轮缩放，双击回今">近1月 · 可右拖</span>
+                            <span id="turnover-trend-hover" class="text-cyan-400 font-semibold truncate text-right">--</span>
+                        </div>
+                        <div id="turnover-history-chart" class="w-full flex-1 min-h-[70px] relative select-none cursor-grab" title="沪深两市真实日成交额；按住向右拖动查看历史，滚轮缩放，双击回最新"></div>
+                        <div class="flex items-center justify-between text-[9px] font-mono text-slate-500 leading-none mt-0.5">
+                            <span id="turnover-hist-start">--</span>
+                            <span id="turnover-hist-mid">--</span>
+                            <span id="turnover-hist-end">--</span>
+                        </div>
+                    </div>
                 </div>
             </div>
 
@@ -19883,6 +19939,11 @@
                         if (sEl) sEl.innerHTML = `${d.sentiment.score} <span class="text-sm text-slate-400 font-normal">/ 100</span>`;
                         if (tagEl) tagEl.innerText = d.sentiment.phase || '主升期 · 顺势参与';
 
+                        // 四大核心指标近1月历史曲线渲染 (均支持向右拖动查看近1年历史、滚轮缩放、双击回今)
+                        if (Array.isArray(d.sentiment.history) && d.sentiment.history.length >= 2) {
+                            renderAllKpiCurves(d.sentiment.history);
+                        }
+
                         // 情绪—仓位硬风控横幅更新
                         const rc = d.sentiment.risk_control;
                         const rcBanner = document.getElementById('dash-risk-control-banner');
@@ -20018,6 +20079,406 @@
 
         // 当前仪表盘激活的板块标签：'concept' (概念板块，默认) | 'industry' (行业板块)
         window.ACTIVE_BOARD_TAB = window.ACTIVE_BOARD_TAB || 'concept';
+
+        // 通用大盘 KPI 历史曲线引擎 (支持单线/双线/三线平滑贝塞尔曲线、按住向右拖动查看历史、滚轮缩放、双击回最新、悬停逐日读数)
+        window._kpiViewStates = window._kpiViewStates || {};
+        window._sentViewState = window._kpiViewStates.sentiment || { span: 22, endIdx: null, isDragging: false };
+        window._kpiViewStates.sentiment = window._sentViewState;
+
+        function _buildSmoothPath(pts, padT, maxY) {
+            if (!pts || pts.length === 0) return '';
+            let d = `M ${pts[0].x.toFixed(1)},${pts[0].y.toFixed(1)}`;
+            for (let i = 0; i < pts.length - 1; i++) {
+                const p0 = pts[Math.max(0, i - 1)];
+                const p1 = pts[i];
+                const p2 = pts[i + 1];
+                const p3 = pts[Math.min(pts.length - 1, i + 2)];
+                const cp1x = p1.x + (p2.x - p0.x) / 6;
+                const cp1y = Math.max(padT, Math.min(maxY, p1.y + (p2.y - p0.y) / 6));
+                const cp2x = p2.x - (p3.x - p1.x) / 6;
+                const cp2y = Math.max(padT, Math.min(maxY, p2.y - (p3.y - p1.y) / 6));
+                d += ` C ${cp1x.toFixed(1)},${cp1y.toFixed(1)} ${cp2x.toFixed(1)},${cp2y.toFixed(1)} ${p2.x.toFixed(1)},${p2.y.toFixed(1)}`;
+            }
+            return d;
+        }
+
+        function renderKpiCurve(cfg, history, forceRedraw = false) {
+            const box = document.getElementById(cfg.chartId);
+            const hoverEl = document.getElementById(cfg.hoverId);
+            const labelEl = document.getElementById(cfg.labelId);
+            const startEl = document.getElementById(cfg.startId);
+            const midEl = document.getElementById(cfg.midId);
+            const endEl = document.getElementById(cfg.endId);
+            if (!box || !Array.isArray(history) || history.length < 2) return;
+
+            const total = history.length;
+            if (!window._kpiViewStates[cfg.key]) {
+                window._kpiViewStates[cfg.key] = { span: 22, endIdx: null, isDragging: false };
+            }
+            const st = window._kpiViewStates[cfg.key];
+            const prevTotal = box._kpiPrevTotal || 0;
+            box._kpiPrevTotal = total;
+            box._kpiHistory = history;
+            box._kpiCfg = cfg;
+
+            if (st.endIdx === null || st.endIdx >= prevTotal - 1) {
+                st.endIdx = total - 1;
+            }
+            st.span = Math.max(10, Math.min(total, st.span || 22));
+            st.endIdx = Math.max(st.span - 1, Math.min(total - 1, Math.round(st.endIdx)));
+            const startIdx = Math.max(0, st.endIdx - st.span + 1);
+            const slice = history.slice(startIdx, st.endIdx + 1);
+            const n = slice.length;
+            if (n < 2) return;
+
+            const isAtLatest = (st.endIdx >= total - 1);
+            const isLight = document.documentElement.classList.contains('light');
+            const lastItem = slice[n - 1];
+            const sig = `${cfg.key}_${startIdx}_${st.endIdx}_${st.span}_${lastItem.date}:${cfg.sigVal(lastItem)}_${isLight ? 'L' : 'D'}`;
+            if (!forceRedraw && box._kpiSig === sig) return;
+            box._kpiSig = sig;
+
+            const fmtMD = (dt) => dt ? String(dt).slice(5, 10) : '--';
+            const fmtYMD = (dt) => dt ? String(dt).slice(2, 10) : '--';
+            const sameYear = String(slice[0].date || '').slice(0, 4) === String(lastItem.date || '').slice(0, 4);
+            const fmtAxis = sameYear ? fmtMD : fmtYMD;
+            if (startEl) startEl.textContent = fmtAxis(slice[0].date);
+            if (midEl) midEl.textContent = fmtAxis(slice[Math.floor(n / 2)].date);
+            if (endEl) endEl.textContent = fmtAxis(lastItem.date);
+            if (labelEl) {
+                labelEl.textContent = isAtLatest
+                    ? (st.span <= 24 ? '近1月 · 可右拖' : `近${st.span}日 · 可右拖`)
+                    : `历史${st.span}日 · 双击回今`;
+            }
+
+            const W = 220, H = 72;
+            const padL = 4, padR = 6, padT = 6, padB = 6;
+            const plotW = W - padL - padR;
+            const plotH = H - padT - padB;
+            const xOf = (i) => padL + (i / (n - 1)) * plotW;
+
+            const seriesDefs = cfg.buildSeries(slice, isLight);
+            const defaultHoverHtml = cfg.defaultReadout(slice);
+            if (hoverEl) hoverEl.innerHTML = defaultHoverHtml;
+
+            const gradId = `kpiGrad_${cfg.key}`;
+            const refTextColor = isLight ? '#94a3b8' : '#64748b';
+            const dotStroke = isLight ? '#ffffff' : '#0f172a';
+
+            const builtSeries = seriesDefs.map(s => {
+                const yMin = s.yMin;
+                const yMax = Math.max(s.yMin + 1e-6, s.yMax);
+                const yOf = (v) => padT + (1 - Math.max(0, Math.min(1, (v - yMin) / (yMax - yMin)))) * plotH;
+                const pts = slice.map((item, i) => ({
+                    x: xOf(i),
+                    y: yOf(Number(s.getVal(item) || 0)),
+                    val: Number(s.getVal(item) || 0),
+                    item
+                }));
+                const lineD = _buildSmoothPath(pts, padT, H - padB);
+                const areaD = s.fill ? `${lineD} L ${pts[n - 1].x.toFixed(1)},${(H - padB).toFixed(1)} L ${pts[0].x.toFixed(1)},${(H - padB).toFixed(1)} Z` : '';
+                return { ...s, yOf, pts, lineD, areaD };
+            });
+
+            // 参考虚线 (标注放在左侧避免与右侧最新点位重叠)
+            const refLinesHtml = (cfg.refLines ? cfg.refLines(slice, builtSeries[0]) : []).map(r => {
+                const ry = builtSeries[0].yOf(r.val).toFixed(1);
+                return `
+                    <line x1="${padL}" y1="${ry}" x2="${W - padR}" y2="${ry}" stroke="${r.color}" stroke-opacity="0.35" stroke-width="0.6" stroke-dasharray="2 2" />
+                    <text x="${padL + 2}" y="${Math.max(padT + 6, Number(ry) - 2)}" text-anchor="start" font-size="7.5" fill="${refTextColor}" font-family="monospace">${r.label}</text>
+                `;
+            }).join('');
+
+            const primaryColor = builtSeries[0].color;
+            const fillSeries = builtSeries.find(s => s.fill);
+            const defsHtml = fillSeries ? `
+                <defs>
+                    <linearGradient id="${gradId}" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stop-color="${fillSeries.color}" stop-opacity="${isLight ? '0.24' : '0.30'}" />
+                        <stop offset="100%" stop-color="${fillSeries.color}" stop-opacity="0.02" />
+                    </linearGradient>
+                </defs>` : '';
+
+            const pathsHtml = builtSeries.map(s => `
+                ${s.areaD ? `<path d="${s.areaD}" fill="url(#${gradId})" />` : ''}
+                <path d="${s.lineD}" fill="none" stroke="${s.color}" stroke-width="${s.width || 1.2}" ${s.dashed ? 'stroke-dasharray="3 2"' : ''} stroke-linecap="round" stroke-linejoin="round" />
+            `).join('');
+
+            const dotsHtml = builtSeries.map((s, si) => {
+                const lp = s.pts[n - 1];
+                return `<circle class="kpi-hover-dot" data-si="${si}" cx="${lp.x.toFixed(1)}" cy="${lp.y.toFixed(1)}" r="${si === 0 ? '2.4' : '2.1'}" fill="${s.color}" stroke="${dotStroke}" stroke-width="0.9" />`;
+            }).join('');
+
+            const lastX = builtSeries[0].pts[n - 1].x.toFixed(1);
+            box._kpiBuiltSeries = builtSeries;
+            box._kpiSlice = slice;
+            box._kpiDefaultHover = defaultHoverHtml;
+
+            box.innerHTML = `
+                <svg viewBox="0 0 ${W} ${H}" class="w-full h-full overflow-visible" preserveAspectRatio="none">
+                    ${defsHtml}
+                    ${refLinesHtml}
+                    ${pathsHtml}
+                    <line class="kpi-hover-line" x1="${lastX}" y1="${padT}" x2="${lastX}" y2="${H - padB}" stroke="${primaryColor}" stroke-opacity="0.5" stroke-width="0.8" stroke-dasharray="2 2" style="display:none" />
+                    ${dotsHtml}
+                </svg>
+            `;
+
+            if (!box._kpiInteractiveBound) {
+                box._kpiInteractiveBound = true;
+                let dragStartX = 0;
+                let dragStartEndIdx = 0;
+
+                const onPointerDown = (clientX) => {
+                    const data = box._kpiHistory;
+                    if (!data || data.length < 2) return;
+                    st.isDragging = true;
+                    dragStartX = clientX;
+                    dragStartEndIdx = st.endIdx ?? (data.length - 1);
+                    box.style.cursor = 'grabbing';
+                };
+
+                const onPointerMove = (clientX) => {
+                    const data = box._kpiHistory;
+                    const c = box._kpiCfg;
+                    if (!data || data.length < 2 || !c) return;
+                    const rect = box.getBoundingClientRect();
+                    if (rect.width <= 0) return;
+
+                    if (st.isDragging) {
+                        const dx = clientX - dragStartX;
+                        const pxPerBar = Math.max(2.5, rect.width / Math.max(1, st.span - 1));
+                        const deltaBars = Math.round(dx / pxPerBar);
+                        const nextEnd = Math.max(st.span - 1, Math.min(data.length - 1, dragStartEndIdx - deltaBars));
+                        if (nextEnd !== st.endIdx) {
+                            st.endIdx = nextEnd;
+                            renderKpiCurve(c, data, true);
+                        }
+                        return;
+                    }
+
+                    const curSeries = box._kpiBuiltSeries;
+                    const curSlice = box._kpiSlice;
+                    if (!curSeries || !curSlice || curSlice.length < 2) return;
+                    const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+                    const idx = Math.round(ratio * (curSlice.length - 1));
+                    const item = curSlice[idx];
+                    if (!item) return;
+
+                    const vLine = box.querySelector('.kpi-hover-line');
+                    const p0 = curSeries[0].pts[idx];
+                    if (vLine && p0) {
+                        vLine.setAttribute('x1', p0.x.toFixed(1));
+                        vLine.setAttribute('x2', p0.x.toFixed(1));
+                        vLine.style.display = '';
+                    }
+                    box.querySelectorAll('.kpi-hover-dot').forEach(dot => {
+                        const si = Number(dot.getAttribute('data-si') || 0);
+                        const sp = curSeries[si] && curSeries[si].pts[idx];
+                        if (sp) {
+                            dot.setAttribute('cx', sp.x.toFixed(1));
+                            dot.setAttribute('cy', sp.y.toFixed(1));
+                        }
+                    });
+                    const hEl = document.getElementById(c.hoverId);
+                    if (hEl) hEl.innerHTML = c.hoverReadout(item);
+                };
+
+                const onPointerUp = () => {
+                    if (!st.isDragging) return;
+                    st.isDragging = false;
+                    box.style.cursor = 'grab';
+                };
+
+                box.addEventListener('mousedown', (ev) => {
+                    if (ev.button !== 0) return;
+                    ev.preventDefault();
+                    onPointerDown(ev.clientX);
+                });
+                box.addEventListener('mousemove', (ev) => {
+                    if (!st.isDragging) onPointerMove(ev.clientX);
+                });
+                window.addEventListener('mousemove', (ev) => {
+                    if (st.isDragging) onPointerMove(ev.clientX);
+                });
+                window.addEventListener('mouseup', onPointerUp);
+
+                box.addEventListener('touchstart', (ev) => {
+                    if (ev.touches && ev.touches.length === 1) onPointerDown(ev.touches[0].clientX);
+                }, { passive: true });
+                box.addEventListener('touchmove', (ev) => {
+                    if (st.isDragging && ev.touches && ev.touches.length === 1) onPointerMove(ev.touches[0].clientX);
+                }, { passive: true });
+                box.addEventListener('touchend', onPointerUp);
+
+                box.addEventListener('mouseleave', () => {
+                    if (st.isDragging) return;
+                    const c = box._kpiCfg;
+                    const curSeries = box._kpiBuiltSeries;
+                    const vLine = box.querySelector('.kpi-hover-line');
+                    if (vLine) vLine.style.display = 'none';
+                    if (curSeries) {
+                        box.querySelectorAll('.kpi-hover-dot').forEach(dot => {
+                            const si = Number(dot.getAttribute('data-si') || 0);
+                            const pts = curSeries[si] && curSeries[si].pts;
+                            const lp = pts && pts[pts.length - 1];
+                            if (lp) {
+                                dot.setAttribute('cx', lp.x.toFixed(1));
+                                dot.setAttribute('cy', lp.y.toFixed(1));
+                            }
+                        });
+                    }
+                    const hEl = c && document.getElementById(c.hoverId);
+                    if (hEl && box._kpiDefaultHover != null) hEl.innerHTML = box._kpiDefaultHover;
+                });
+
+                box.addEventListener('wheel', (ev) => {
+                    const data = box._kpiHistory;
+                    const c = box._kpiCfg;
+                    if (!data || data.length < 12 || !c) return;
+                    ev.preventDefault();
+                    const factor = ev.deltaY > 0 ? 1.25 : 0.8;
+                    const nextSpan = Math.max(10, Math.min(Math.min(120, data.length), Math.round(st.span * factor)));
+                    if (nextSpan !== st.span) {
+                        st.span = nextSpan;
+                        st.endIdx = Math.max(st.span - 1, Math.min(data.length - 1, st.endIdx));
+                        renderKpiCurve(c, data, true);
+                    }
+                }, { passive: false });
+
+                box.addEventListener('dblclick', () => {
+                    const data = box._kpiHistory;
+                    const c = box._kpiCfg;
+                    if (!data || data.length < 2 || !c) return;
+                    st.span = 22;
+                    st.endIdx = data.length - 1;
+                    renderKpiCurve(c, data, true);
+                });
+            }
+        }
+
+        function renderAllKpiCurves(history) {
+            if (!Array.isArray(history) || history.length < 2) return;
+            window._sentimentHistoryData = history;
+
+            // 1. 市场情绪温度计 (0~100)
+            renderKpiCurve({
+                key: 'sentiment',
+                chartId: 'sentiment-history-chart',
+                hoverId: 'sentiment-trend-hover',
+                labelId: 'sentiment-hist-label',
+                startId: 'sentiment-hist-start',
+                midId: 'sentiment-hist-mid',
+                endId: 'sentiment-hist-end',
+                sigVal: (p) => p.score,
+                buildSeries: (slice) => {
+                    const lastS = Number(slice[slice.length - 1].score || 0);
+                    const color = lastS >= 75 ? '#f43f5e' : (lastS >= 52 ? '#06b6d4' : (lastS >= 38 ? '#f59e0b' : '#10b981'));
+                    return [{ getVal: (p) => p.score, yMin: 0, yMax: 100, color, width: 1.25, fill: true }];
+                },
+                refLines: () => [
+                    { val: 75, color: '#f43f5e', label: '75' },
+                    { val: 38, color: '#10b981', label: '38' },
+                ],
+                defaultReadout: (slice) => {
+                    const vals = slice.map(p => Number(p.score || 0));
+                    return `高${Math.max(...vals).toFixed(0)} / 低${Math.min(...vals).toFixed(0)}`;
+                },
+                hoverReadout: (p) => `${String(p.date || '').slice(5, 10)} · ${Number(p.score).toFixed(1)} ${p.phase || ''}`,
+            }, history);
+
+            // 2. 全市场涨跌统计 (上涨红色 + 下跌绿色 双曲线)
+            renderKpiCurve({
+                key: 'breadth',
+                chartId: 'breadth-history-chart',
+                hoverId: 'breadth-trend-hover',
+                labelId: 'breadth-hist-label',
+                startId: 'breadth-hist-start',
+                midId: 'breadth-hist-mid',
+                endId: 'breadth-hist-end',
+                sigVal: (p) => `${p.up_count}_${p.down_count}`,
+                buildSeries: (slice) => {
+                    const allV = [];
+                    slice.forEach(p => { allV.push(Number(p.up_count || 0), Number(p.down_count || 0)); });
+                    const yMax = Math.max(5400, Math.max(...allV) * 1.05);
+                    return [
+                        { getVal: (p) => p.up_count, yMin: 0, yMax, color: '#f43f5e', width: 1.25, fill: false },
+                        { getVal: (p) => p.down_count, yMin: 0, yMax, color: '#10b981', width: 1.25, fill: false },
+                    ];
+                },
+                refLines: (slice, s0) => [
+                    { val: Math.round(s0.yMax / 2), color: '#64748b', label: `${Math.round(s0.yMax / 2)}` },
+                ],
+                defaultReadout: () => `<span class="text-rose-500">红涨</span> / <span class="text-emerald-500">绿跌</span>`,
+                hoverReadout: (p) => `${String(p.date || '').slice(5, 10)} <span class="text-rose-500">↑${p.up_count ?? 0}</span> <span class="text-emerald-500">↓${p.down_count ?? 0}</span>`,
+            }, history);
+
+            // 3. 涨停 / 跌停 / 炸板率 (涨停红色实线 + 跌停绿色实线 + 炸板率%琥珀色虚线)
+            renderKpiCurve({
+                key: 'limits',
+                chartId: 'limits-history-chart',
+                hoverId: 'limits-trend-hover',
+                labelId: 'limits-hist-label',
+                startId: 'limits-hist-start',
+                midId: 'limits-hist-mid',
+                endId: 'limits-hist-end',
+                sigVal: (p) => `${p.zt_count}_${p.dt_count}_${p.broken_pct}`,
+                buildSeries: (slice) => {
+                    const cntVals = [];
+                    slice.forEach(p => { cntVals.push(Number(p.zt_count || 0), Number(p.dt_count || 0)); });
+                    const cntMax = Math.max(80, Math.max(...cntVals) * 1.12);
+                    const bkMax = Math.max(50, Math.max(...slice.map(p => Number(p.broken_pct || 0))) * 1.15);
+                    return [
+                        { getVal: (p) => p.zt_count, yMin: 0, yMax: cntMax, color: '#f43f5e', width: 1.25, fill: true },
+                        { getVal: (p) => p.dt_count, yMin: 0, yMax: cntMax, color: '#10b981', width: 1.2, fill: false },
+                        { getVal: (p) => p.broken_pct, yMin: 0, yMax: bkMax, color: '#f59e0b', width: 1.0, dashed: true, fill: false },
+                    ];
+                },
+                refLines: (slice) => {
+                    const avgZt = Math.round(slice.reduce((a, p) => a + Number(p.zt_count || 0), 0) / slice.length);
+                    return [{ val: avgZt, color: '#f43f5e', label: `均${avgZt}` }];
+                },
+                defaultReadout: () => `<span class="text-rose-500">涨停</span> / <span class="text-emerald-500">跌停</span> / <span class="text-amber-500">炸%</span>`,
+                hoverReadout: (p) => `${String(p.date || '').slice(5, 10)} <span class="text-rose-500">涨${p.zt_count ?? 0}</span> <span class="text-emerald-500">跌${p.dt_count ?? 0}</span> <span class="text-amber-500">炸${Number(p.broken_pct || 0).toFixed(0)}%</span>`,
+            }, history);
+
+            // 4. 两市总成交额 (真实日成交额曲线 + 均值虚线)
+            renderKpiCurve({
+                key: 'turnover',
+                chartId: 'turnover-history-chart',
+                hoverId: 'turnover-trend-hover',
+                labelId: 'turnover-hist-label',
+                startId: 'turnover-hist-start',
+                midId: 'turnover-hist-mid',
+                endId: 'turnover-hist-end',
+                sigVal: (p) => p.turnover_yi,
+                buildSeries: (slice) => {
+                    const vals = slice.map(p => Number(p.turnover_yi || 0)).filter(v => v > 0);
+                    const yMin = vals.length ? Math.max(0, Math.min(...vals) * 0.85) : 0;
+                    const yMax = vals.length ? Math.max(...vals) * 1.08 : 25000;
+                    const last = Number(slice[slice.length - 1].turnover_yi || 0);
+                    const prev = Number(slice[slice.length - 2].turnover_yi || last);
+                    const color = last >= prev ? '#f43f5e' : '#06b6d4';
+                    return [{ getVal: (p) => p.turnover_yi, yMin, yMax, color, width: 1.25, fill: true }];
+                },
+                refLines: (slice) => {
+                    const vals = slice.map(p => Number(p.turnover_yi || 0)).filter(v => v > 0);
+                    if (!vals.length) return [];
+                    const avg = vals.reduce((a, b) => a + b, 0) / vals.length;
+                    return [{ val: avg, color: '#06b6d4', label: `均${(avg / 10000).toFixed(2)}万亿` }];
+                },
+                defaultReadout: (slice) => {
+                    const vals = slice.map(p => Number(p.turnover_yi || 0)).filter(v => v > 0);
+                    if (!vals.length) return '--';
+                    return `高${(Math.max(...vals) / 10000).toFixed(2)}万 / 低${(Math.min(...vals) / 10000).toFixed(2)}万`;
+                },
+                hoverReadout: (p) => `${String(p.date || '').slice(5, 10)} · ${Math.round(Number(p.turnover_yi || 0)).toLocaleString()}亿`,
+            }, history);
+        }
+
+        function renderSentimentHistoryCurve(history) {
+            renderAllKpiCurves(history);
+        }
 
         function getActiveBoardList() {
             return (window.ACTIVE_BOARD_TAB === 'industry')

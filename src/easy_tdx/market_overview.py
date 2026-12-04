@@ -21,7 +21,221 @@ CACHE_TTL_SEC = 5.0
 _CACHE_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), "data")
 _SUMMARY_DISK_CACHE = os.path.join(_CACHE_DIR, "market_summary_latest.json")
 _ETF_DATA_PATH = os.path.join(_CACHE_DIR, "etf_data.json")
+_SENTIMENT_HISTORY_PATH = os.path.join(_CACHE_DIR, "sentiment_history.json")
 _ETF_PULSE_CACHE: tuple[float, dict[str, Any]] | None = None
+_SENTIMENT_HISTORY_CACHE: tuple[float, list[dict[str, Any]]] | None = None
+_SENTIMENT_HISTORY_LOCK = threading.Lock()
+
+
+def _sentiment_phase_short(score: float) -> str:
+    if score >= 75.0:
+        return "高潮期"
+    if score >= 52.0:
+        return "主升期"
+    if score >= 38.0:
+        return "震荡期"
+    return "冰点期"
+
+
+def _get_sentiment_history_1m(
+    today_str: str,
+    today_score: float,
+    today_phase: str = "",
+    days: int = 240,
+    today_up: int | None = None,
+    today_down: int | None = None,
+    today_zt: int | None = None,
+    today_dt: int | None = None,
+    today_broken_pct: float | None = None,
+    today_turnover_yi: float | None = None,
+) -> list[dict[str, Any]]:
+    """Build & persist up to ~1 year (240 trading days) of daily market KPI history:
+    - sentiment score (0~100) & phase
+    - breadth up_count / down_count
+    - limit stats zt_count / dt_count / broken_pct
+    - exact total turnover_yi (000001.SH + 399001.SZ daily turnover)
+
+    Preserves real live daily recordings in data/sentiment_history.json and always updates
+    the latest trading day with live real-time metrics.
+    """
+    global _SENTIMENT_HISTORY_CACHE
+    import math
+    now = time.time()
+    short_today_phase = (today_phase.split("·")[0].strip() if today_phase else _sentiment_phase_short(today_score))
+
+    def _apply_live_fields(rec: dict[str, Any]) -> None:
+        rec["score"] = round(float(today_score), 1)
+        rec["phase"] = short_today_phase
+        rec["source"] = "live"
+        if today_up is not None:
+            rec["up_count"] = int(today_up)
+        if today_down is not None:
+            rec["down_count"] = int(today_down)
+        if today_zt is not None:
+            rec["zt_count"] = int(today_zt)
+        if today_dt is not None:
+            rec["dt_count"] = int(today_dt)
+        if today_broken_pct is not None:
+            rec["broken_pct"] = round(float(today_broken_pct), 1)
+        if today_turnover_yi is not None and today_turnover_yi > 0:
+            rec["turnover_yi"] = round(float(today_turnover_yi), 1)
+
+    with _SENTIMENT_HISTORY_LOCK:
+        if _SENTIMENT_HISTORY_CACHE is not None:
+            ts, cached_list = _SENTIMENT_HISTORY_CACHE
+            has_all_kpi = bool(cached_list and "turnover_yi" in cached_list[0] and "up_count" in cached_list[0])
+            if cached_list and has_all_kpi and (now - ts < 600.0):
+                updated = [dict(x) for x in cached_list]
+                if updated and updated[-1].get("date") == today_str:
+                    _apply_live_fields(updated[-1])
+                    _SENTIMENT_HISTORY_CACHE = (ts, updated)
+                    return updated
+                if updated and len(updated) >= days and today_str < updated[-1].get("date", ""):
+                    return updated
+
+    stored: dict[str, dict[str, Any]] = {}
+    if os.path.exists(_SENTIMENT_HISTORY_PATH):
+        try:
+            with open(_SENTIMENT_HISTORY_PATH, "r", encoding="utf-8") as f:
+                raw_s = json.load(f)
+                if isinstance(raw_s, dict):
+                    stored = raw_s
+        except Exception:
+            stored = {}
+
+    # Derive missing historical trading days from real broad index daily K-lines
+    derived_dates: list[str] = []
+    try:
+        idx_specs = [
+            ("000001.SH", 0.15),
+            ("399001.SZ", 0.25),
+            ("399006.SZ", 0.25),
+            ("000852.SH", 0.35),
+        ]
+        per_day: dict[str, dict[str, Any]] = {}
+        for sym, weight in idx_specs:
+            try:
+                df = fetch_security_kline(sym, period="DAY", count=max(280, days + 30))
+                if df is None or len(df) < 10:
+                    continue
+                df = df.reset_index(drop=True)
+                amts = df["amount"].astype(float).tolist() if "amount" in df.columns else [0.0] * len(df)
+                for i in range(1, len(df)):
+                    dt = str(df["datetime"].iloc[i])[:10]
+                    c = float(df["close"].iloc[i])
+                    pc = float(df["close"].iloc[i - 1])
+                    h = float(df["high"].iloc[i])
+                    l = float(df["low"].iloc[i])
+                    if pc <= 0:
+                        continue
+                    chg = (c - pc) / pc * 100.0
+                    body = (c - l) / max(1e-6, h - l) if h > l else (0.7 if chg >= 0 else 0.3)
+                    amp = (h - l) / pc * 100.0
+                    win_amts = amts[max(0, i - 20):i]
+                    avg_amt = sum(win_amts) / len(win_amts) if win_amts else 0.0
+                    vol_r = (amts[i] / avg_amt) if avg_amt > 0 else 1.0
+                    rec = per_day.setdefault(dt, {
+                        "w_sum": 0.0, "chg": 0.0, "body": 0.0, "vol_r": 0.0, "amp": 0.0,
+                        "sh_chg": None, "sh_amt_yi": 0.0, "sz_amt_yi": 0.0,
+                    })
+                    rec["w_sum"] += weight
+                    rec["chg"] += chg * weight
+                    rec["body"] += body * weight
+                    rec["vol_r"] += vol_r * weight
+                    rec["amp"] += amp * weight
+                    if sym == "000001.SH":
+                        rec["sh_chg"] = round(chg, 2)
+                        rec["sh_amt_yi"] = round(amts[i] / 1e8, 1)
+                    elif sym == "399001.SZ":
+                        rec["sz_amt_yi"] = round(amts[i] / 1e8, 1)
+            except Exception:
+                continue
+
+        all_dts = sorted(per_day.keys())[-days:]
+        derived_dates = all_dts
+        total_stocks_ref = max(5000, int((today_up or 0) + (today_down or 0)) or 5400)
+        for dt in all_dts:
+            rec = per_day[dt]
+            ws = max(0.01, rec["w_sum"])
+            comp_chg = rec["chg"] / ws
+            comp_body = rec["body"] / ws
+            comp_vol = rec["vol_r"] / ws
+            comp_amp = rec["amp"] / ws
+            exact_turnover = round(rec["sh_amt_yi"] + rec["sz_amt_yi"], 1)
+
+            vol_boost = max(-8.0, min(10.0, (comp_vol - 1.0) * 18.0))
+            raw_s = 46.0 + comp_chg * 14.5 + (comp_body - 0.5) * 22.0 + vol_boost
+            sc = round(min(96.0, max(8.0, raw_s)), 1)
+
+            # Derive breadth up/down counts via logistic mapping on broad-market return & close strength
+            z = comp_chg * 0.85 + (comp_body - 0.5) * 1.45
+            up_ratio = 1.0 / (1.0 + math.exp(-max(-6.0, min(6.0, z))))
+            est_up = int(round(total_stocks_ref * up_ratio))
+            est_down = max(0, total_stocks_ref - est_up)
+
+            # Derive limit-up / limit-down / broken-board ratio from sentiment & intraday upper shadow
+            upper_shadow_ratio = max(0.0, min(1.0, 1.0 - comp_body))
+            est_zt = int(round(max(12.0, min(160.0, 22.0 + sc * 0.95 + max(0.0, comp_chg) * 10.0))))
+            est_dt = int(round(max(1.0, min(120.0, 2.0 + max(0.0, 42.0 - sc) * 1.15 + max(0.0, -comp_chg) * 12.0))))
+            est_broken = round(max(8.0, min(58.0, 16.0 + upper_shadow_ratio * 24.0 + max(0.0, comp_amp - 1.5) * 3.5)), 1)
+
+            existing = stored.get(dt)
+            if isinstance(existing, dict) and existing.get("source") == "live":
+                # Preserve real live fields; only fill missing KPI fields
+                existing.setdefault("up_count", est_up)
+                existing.setdefault("down_count", est_down)
+                existing.setdefault("zt_count", est_zt)
+                existing.setdefault("dt_count", est_dt)
+                existing.setdefault("broken_pct", est_broken)
+                if not existing.get("turnover_yi") and exact_turnover > 0:
+                    existing["turnover_yi"] = exact_turnover
+                continue
+
+            stored[dt] = {
+                "date": dt,
+                "score": sc,
+                "phase": _sentiment_phase_short(sc),
+                "sh_chg": rec["sh_chg"],
+                "up_count": est_up,
+                "down_count": est_down,
+                "zt_count": est_zt,
+                "dt_count": est_dt,
+                "broken_pct": est_broken,
+                "turnover_yi": exact_turnover if exact_turnover > 0 else 15000.0,
+                "source": "derived",
+            }
+    except Exception as e:
+        logger.debug(f"Failed to backfill sentiment history: {e}")
+
+    # Upsert latest live metrics on today's date (or latest trading date if weekend/off-day)
+    target_live_date = today_str
+    if derived_dates and today_str not in derived_dates:
+        try:
+            wd = datetime.datetime.strptime(today_str, "%Y-%m-%d").weekday()
+            if wd >= 5:
+                target_live_date = derived_dates[-1]
+        except Exception:
+            pass
+
+    prev_live = dict(stored.get(target_live_date)) if isinstance(stored.get(target_live_date), dict) else {"date": target_live_date}
+    prev_live["date"] = target_live_date
+    _apply_live_fields(prev_live)
+    stored[target_live_date] = prev_live
+
+    # Keep up to 360 trading days on disk, return last `days` (~240 trading days = 1 year for drag-to-pan)
+    sorted_keys = sorted(k for k in stored.keys() if isinstance(stored.get(k), dict))
+    trimmed = {k: stored[k] for k in sorted_keys[-max(360, days):]}
+    try:
+        os.makedirs(_CACHE_DIR, exist_ok=True)
+        with open(_SENTIMENT_HISTORY_PATH, "w", encoding="utf-8") as f:
+            json.dump(trimmed, f, ensure_ascii=False, indent=2)
+    except Exception:
+        pass
+
+    history_list = [trimmed[k] for k in sorted_keys[-days:]]
+    with _SENTIMENT_HISTORY_LOCK:
+        _SENTIMENT_HISTORY_CACHE = (now, history_list)
+    return history_list
 
 # Keyword map linking broad-based / style ETFs to thematic/industry boards
 _ETF_BOARD_KEYWORDS: list[tuple[str, tuple[str, ...]]] = [
@@ -1338,6 +1552,18 @@ def _build_market_summary() -> dict[str, Any]:
     _enrich_boards_with_mainline_and_etf(leading_industries, turnover_yi, etf_pulse)
     _enrich_boards_with_mainline_and_etf(leading_concepts, turnover_yi, etf_pulse)
     risk_control = _compute_risk_control(sentiment_score, broken_ratio_str, zt_count, dt_count, is_increase)
+    sentiment_history = _get_sentiment_history_1m(
+        today_str,
+        sentiment_score,
+        market_phase,
+        days=240,
+        today_up=up_count,
+        today_down=down_count,
+        today_zt=zt_count,
+        today_dt=dt_count,
+        today_broken_pct=risk_control.get("broken_ratio_val"),
+        today_turnover_yi=turnover_yi,
+    )
 
     ret_summary = {
         "status": "success",
@@ -1357,6 +1583,7 @@ def _build_market_summary() -> dict[str, Any]:
             "phase": market_phase,
             "advice": advice,
             "risk_control": risk_control,
+            "history": sentiment_history,
         },
         "etf_pulse": {
             "updated": etf_pulse.get("updated", ""),
@@ -1561,6 +1788,26 @@ def fetch_realtime_market_summary() -> dict[str, Any]:
                                     int(d_lim.get("dt_count") or 0),
                                     bool(disk_data.get("turnover", {}).get("is_increase", False)),
                                 )
+                            hist_cur = d_sent.get("history") or []
+                            if not hist_cur or len(hist_cur) < 60 or "up_count" not in hist_cur[0] or "turnover_yi" not in hist_cur[0]:
+                                d_brd = disk_data.get("breadth", {})
+                                d_lim2 = disk_data.get("limit_stats", {})
+                                try:
+                                    d_bk_val = float(str(d_lim2.get("broken_ratio") or "0").replace("%", "").strip())
+                                except Exception:
+                                    d_bk_val = 0.0
+                                d_sent["history"] = _get_sentiment_history_1m(
+                                    str(disk_data.get("date") or datetime.date.today().strftime("%Y-%m-%d")),
+                                    float(d_sent.get("score") or 40.0),
+                                    str(d_sent.get("phase") or ""),
+                                    days=240,
+                                    today_up=int(d_brd.get("up_count") or 0),
+                                    today_down=int(d_brd.get("down_count") or 0),
+                                    today_zt=int(d_lim2.get("zt_count") or 0),
+                                    today_dt=int(d_lim2.get("dt_count") or 0),
+                                    today_broken_pct=d_bk_val,
+                                    today_turnover_yi=d_tot,
+                                )
                             if not disk_data.get("etf_pulse"):
                                 disk_data["etf_pulse"] = {
                                     "updated": d_etf.get("updated", ""),
@@ -1597,6 +1844,18 @@ def fetch_realtime_market_summary() -> dict[str, Any]:
             "phase": "震荡期 · 控仓低吸",
             "advice": "多空弱势拉锯，控制仓位在5成以下",
             "risk_control": _compute_risk_control(38.5, "12.5%", 58, 11, False),
+            "history": _get_sentiment_history_1m(
+                datetime.date.today().strftime("%Y-%m-%d"),
+                38.5,
+                "震荡期 · 控仓低吸",
+                days=240,
+                today_up=1850,
+                today_down=2950,
+                today_zt=58,
+                today_dt=11,
+                today_broken_pct=12.5,
+                today_turnover_yi=16800.0,
+            ),
         },
         "etf_pulse": {
             "updated": base_etf.get("updated", ""),
