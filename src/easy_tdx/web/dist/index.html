@@ -613,9 +613,12 @@
             background: #ffffff !important;
         }
 
-        /* 缠论视图整页紧致全屏显示：收窄外层 main 边距，杜绝底部留白引发纵向滚动条 */
+        /* 缠论视图与大盘总览紧致布局：收窄外层 main 边距，减少各窗口间空隙 */
         body:has(#view-chanlun:not(.hidden)) > main {
             padding: 2px 8px 4px 8px !important;
+        }
+        body:has(#view-dashboard:not(.hidden)) > main {
+            padding: 4px 8px 8px 8px !important;
         }
 
         #cl-charts-split-container {
@@ -2903,12 +2906,12 @@
         </section>
 
         <!-- 2. Dashboard View -->
-        <section id="view-dashboard" class="space-y-6 hidden">
+        <section id="view-dashboard" class="space-y-1.5 hidden">
             <!-- 核心交易所与主要指数一览 (上交所·上证指数, 深交所·深证成指, 创业板·创业板指, 科创板·科创50, 核心宽基·沪深300) -->
-            <div id="exchange-indices-row" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3.5">
+            <div id="exchange-indices-row" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-1.5">
 
                 <!-- 上证指数 (上交所) -->
-                <div class="glass-card p-3.5 rounded-xl border border-slate-800/80 hover:border-cyan-500/50 hover:shadow-lg hover:shadow-cyan-500/5 transition duration-150 cursor-pointer flex flex-col justify-between group"
+                <div class="glass-card p-2.5 rounded-xl border border-slate-800/80 hover:border-cyan-500/50 hover:shadow-lg hover:shadow-cyan-500/5 transition duration-150 cursor-pointer flex flex-col justify-between group"
                     onclick="openKlineModal('999999', '上证指数', null, MAJOR_INDICES_NAV)" title="点击查看 上证指数 (000001.SH) 实时K线行情与多周期指标">
                     <div class="flex items-center justify-between">
                         <div class="flex items-center space-x-1.5">
@@ -2919,12 +2922,12 @@
                         </div>
                         <span id="idx-pct-000001" class="text-xs font-mono font-bold text-emerald-400">-0.43%</span>
                     </div>
-                    <div class="flex items-baseline justify-between mt-1">
+                    <div class="flex items-baseline justify-between mt-0.5">
                         <span id="idx-close-000001"
                             class="text-xl font-mono font-extrabold text-emerald-400 tracking-tight">3934.40</span>
                         <span id="idx-amt-000001" class="text-[11px] font-mono text-slate-400">7796.73亿</span>
                     </div>
-                    <div id="idx-spark-000001" class="w-full h-8 mt-1.5">
+                    <div id="idx-spark-000001" class="w-full h-7 mt-1">
                         <svg viewBox="0 0 120 34" class="w-full h-full overflow-visible" preserveAspectRatio="none">
                             <line x1="0" y1="14" x2="120" y2="14" stroke="#475569" stroke-width="0.75"
                                 stroke-dasharray="2 2" stroke-opacity="0.65" />
@@ -2937,7 +2940,7 @@
                 </div>
 
                 <!-- 深证成指 (深交所) -->
-                <div class="glass-card p-3.5 rounded-xl border border-slate-800/80 hover:border-cyan-500/50 hover:shadow-lg hover:shadow-cyan-500/5 transition duration-150 cursor-pointer flex flex-col justify-between group"
+                <div class="glass-card p-2.5 rounded-xl border border-slate-800/80 hover:border-cyan-500/50 hover:shadow-lg hover:shadow-cyan-500/5 transition duration-150 cursor-pointer flex flex-col justify-between group"
                     onclick="openKlineModal('399001', '深证成指', null, MAJOR_INDICES_NAV)" title="点击查看 深证成指 (399001.SZ) 实时K线行情与多周期指标">
                     <div class="flex items-center justify-between">
                         <div class="flex items-center space-x-1.5">
@@ -2948,12 +2951,12 @@
                         </div>
                         <span id="idx-pct-399001" class="text-xs font-mono font-bold text-emerald-400">-0.77%</span>
                     </div>
-                    <div class="flex items-baseline justify-between mt-1">
+                    <div class="flex items-baseline justify-between mt-0.5">
                         <span id="idx-close-399001"
                             class="text-xl font-mono font-extrabold text-emerald-400 tracking-tight">13617.67</span>
                         <span id="idx-amt-399001" class="text-[11px] font-mono text-slate-400">8674.75亿</span>
                     </div>
-                    <div id="idx-spark-399001" class="w-full h-8 mt-1.5">
+                    <div id="idx-spark-399001" class="w-full h-7 mt-1">
                         <svg viewBox="0 0 120 34" class="w-full h-full overflow-visible" preserveAspectRatio="none">
                             <line x1="0" y1="12" x2="120" y2="12" stroke="#475569" stroke-width="0.75"
                                 stroke-dasharray="2 2" stroke-opacity="0.65" />
@@ -2965,7 +2968,7 @@
                 </div>
 
                 <!-- 创业板指 (创业板) -->
-                <div class="glass-card p-3.5 rounded-xl border border-slate-800/80 hover:border-cyan-500/50 hover:shadow-lg hover:shadow-cyan-500/5 transition duration-150 cursor-pointer flex flex-col justify-between group"
+                <div class="glass-card p-2.5 rounded-xl border border-slate-800/80 hover:border-cyan-500/50 hover:shadow-lg hover:shadow-cyan-500/5 transition duration-150 cursor-pointer flex flex-col justify-between group"
                     onclick="openKlineModal('399006', '创业板指', null, MAJOR_INDICES_NAV)" title="点击查看 创业板指 (399006.SZ) 实时K线行情与多周期指标">
                     <div class="flex items-center justify-between">
                         <div class="flex items-center space-x-1.5">
@@ -2976,12 +2979,12 @@
                         </div>
                         <span id="idx-pct-399006" class="text-xs font-mono font-bold text-emerald-400">-0.49%</span>
                     </div>
-                    <div class="flex items-baseline justify-between mt-1">
+                    <div class="flex items-baseline justify-between mt-0.5">
                         <span id="idx-close-399006"
                             class="text-xl font-mono font-extrabold text-emerald-400 tracking-tight">3338.42</span>
                         <span id="idx-amt-399006" class="text-[11px] font-mono text-slate-400">3840.61亿</span>
                     </div>
-                    <div id="idx-spark-399006" class="w-full h-8 mt-1.5">
+                    <div id="idx-spark-399006" class="w-full h-7 mt-1">
                         <svg viewBox="0 0 120 34" class="w-full h-full overflow-visible" preserveAspectRatio="none">
                             <line x1="0" y1="10" x2="120" y2="10" stroke="#475569" stroke-width="0.75"
                                 stroke-dasharray="2 2" stroke-opacity="0.65" />
@@ -2993,7 +2996,7 @@
                 </div>
 
                 <!-- 科创50 (科创板) -->
-                <div class="glass-card p-3.5 rounded-xl border border-slate-800/80 hover:border-cyan-500/50 hover:shadow-lg hover:shadow-cyan-500/5 transition duration-150 cursor-pointer flex flex-col justify-between group"
+                <div class="glass-card p-2.5 rounded-xl border border-slate-800/80 hover:border-cyan-500/50 hover:shadow-lg hover:shadow-cyan-500/5 transition duration-150 cursor-pointer flex flex-col justify-between group"
                     onclick="openKlineModal('000688.SH', '科创50', null, MAJOR_INDICES_NAV)" title="点击查看 科创50 (000688.SH) 实时K线行情与多周期指标">
                     <div class="flex items-center justify-between">
                         <div class="flex items-center space-x-1.5">
@@ -3004,12 +3007,12 @@
                         </div>
                         <span id="idx-pct-000688" class="text-xs font-mono font-bold text-emerald-400">-0.69%</span>
                     </div>
-                    <div class="flex items-baseline justify-between mt-1">
+                    <div class="flex items-baseline justify-between mt-0.5">
                         <span id="idx-close-000688"
                             class="text-xl font-mono font-extrabold text-emerald-400 tracking-tight">1569.22</span>
                         <span id="idx-amt-000688" class="text-[11px] font-mono text-slate-400">536.68亿</span>
                     </div>
-                    <div id="idx-spark-000688" class="w-full h-8 mt-1.5">
+                    <div id="idx-spark-000688" class="w-full h-7 mt-1">
                         <svg viewBox="0 0 120 34" class="w-full h-full overflow-visible" preserveAspectRatio="none">
                             <line x1="0" y1="12" x2="120" y2="12" stroke="#475569" stroke-width="0.75"
                                 stroke-dasharray="2 2" stroke-opacity="0.65" />
@@ -3021,7 +3024,7 @@
                 </div>
 
                 <!-- 沪深300 (核心宽基) -->
-                <div class="glass-card p-3.5 rounded-xl border border-slate-800/80 hover:border-cyan-500/50 hover:shadow-lg hover:shadow-cyan-500/5 transition duration-150 cursor-pointer flex flex-col justify-between group"
+                <div class="glass-card p-2.5 rounded-xl border border-slate-800/80 hover:border-cyan-500/50 hover:shadow-lg hover:shadow-cyan-500/5 transition duration-150 cursor-pointer flex flex-col justify-between group"
                     onclick="openKlineModal('000300.SH', '沪深300', null, MAJOR_INDICES_NAV)" title="点击查看 沪深300 (000300.SH) 实时K线行情与多周期指标">
                     <div class="flex items-center justify-between">
                         <div class="flex items-center space-x-1.5">
@@ -3032,12 +3035,12 @@
                         </div>
                         <span id="idx-pct-000300" class="text-xs font-mono font-bold text-emerald-400">-0.53%</span>
                     </div>
-                    <div class="flex items-baseline justify-between mt-1">
+                    <div class="flex items-baseline justify-between mt-0.5">
                         <span id="idx-close-000300"
                             class="text-xl font-mono font-extrabold text-emerald-400 tracking-tight">4548.39</span>
                         <span id="idx-amt-000300" class="text-[11px] font-mono text-slate-400">3906.16亿</span>
                     </div>
-                    <div id="idx-spark-000300" class="w-full h-8 mt-1.5">
+                    <div id="idx-spark-000300" class="w-full h-7 mt-1">
                         <svg viewBox="0 0 120 34" class="w-full h-full overflow-visible" preserveAspectRatio="none">
                             <line x1="0" y1="13" x2="120" y2="13" stroke="#475569" stroke-width="0.75"
                                 stroke-dasharray="2 2" stroke-opacity="0.65" />
@@ -3049,22 +3052,22 @@
                 </div>
             </div>
 
-            <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
-                <div class="glass-card p-4 sm:p-5 rounded-2xl flex items-stretch justify-between gap-3">
+            <div class="grid grid-cols-1 md:grid-cols-4 gap-1.5">
+                <div class="glass-card p-2.5 sm:p-3 rounded-xl flex items-stretch justify-between gap-2">
                     <div class="shrink-0 flex flex-col justify-between">
                         <p class="text-xs text-slate-400">市场情绪温度计 (0~100)</p>
-                        <h3 class="text-3xl font-extrabold text-cyan-400 mt-1 font-mono" id="sentiment-score">68.5 <span
+                        <h3 class="text-3xl font-extrabold text-cyan-400 mt-0.5 font-mono" id="sentiment-score">68.5 <span
                                 class="text-sm text-slate-400 font-normal">/ 100</span></h3>
                         <span id="sentiment-tag"
-                            class="inline-block mt-2 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-cyan-950 text-cyan-400 border border-cyan-800 whitespace-nowrap">主升期
+                            class="inline-block mt-1 px-2 py-0.5 rounded-full text-xs font-semibold bg-cyan-950 text-cyan-400 border border-cyan-800 whitespace-nowrap">主升期
                             · 顺势参与</span>
                     </div>
-                    <div class="flex-1 min-w-[125px] flex flex-col justify-between pl-2 border-l border-slate-800/40 dark:border-slate-700/50">
-                        <div class="flex items-center justify-between text-[10px] font-mono leading-none mb-1 gap-1">
+                    <div class="flex-1 min-w-[120px] flex flex-col justify-between pl-2 border-l border-slate-800/40 dark:border-slate-700/50">
+                        <div class="flex items-center justify-between text-[10px] font-mono leading-none mb-0.5 gap-1">
                             <span id="sentiment-hist-label" class="text-slate-400 font-sans shrink-0" title="按住向右拖动查看更多历史数据，滚轮缩放，双击回到最新">近1月 · 可右拖</span>
                             <span id="sentiment-trend-hover" class="text-cyan-400 font-semibold truncate text-right">--</span>
                         </div>
-                        <div id="sentiment-history-chart" class="w-full flex-1 min-h-[70px] relative select-none cursor-grab" title="按住向右拖动查看更早历史情绪曲线，滚轮缩放，双击恢复最新"></div>
+                        <div id="sentiment-history-chart" class="w-full flex-1 min-h-[66px] relative select-none cursor-grab" title="按住向右拖动查看更早历史情绪曲线，滚轮缩放，双击恢复最新"></div>
                         <div class="flex items-center justify-between text-[9px] font-mono text-slate-500 leading-none mt-0.5">
                             <span id="sentiment-hist-start">--</span>
                             <span id="sentiment-hist-mid">--</span>
@@ -3072,21 +3075,21 @@
                         </div>
                     </div>
                 </div>
-                <div class="glass-card p-4 sm:p-5 rounded-2xl flex items-stretch justify-between gap-3">
+                <div class="glass-card p-2.5 sm:p-3 rounded-xl flex items-stretch justify-between gap-2">
                     <div class="shrink-0 flex flex-col justify-between">
                         <p class="text-xs text-slate-400">全市场涨跌统计</p>
-                        <div class="flex items-baseline space-x-2.5 mt-1 font-mono whitespace-nowrap">
+                        <div class="flex items-baseline space-x-2 mt-0.5 font-mono whitespace-nowrap">
                             <span id="market-up-count" class="text-2xl font-bold text-rose-500">↑ 3,280</span>
                             <span id="market-down-count" class="text-lg font-bold text-emerald-400">↓ 1,640</span>
                         </div>
-                        <p id="market-ratio" class="text-xs text-slate-500 mt-2 whitespace-nowrap">涨跌比: 2.00 (多头情绪高涨)</p>
+                        <p id="market-ratio" class="text-xs text-slate-500 mt-1 whitespace-nowrap">涨跌比: 2.00 (多头情绪高涨)</p>
                     </div>
-                    <div class="flex-1 min-w-[115px] flex flex-col justify-between pl-2 border-l border-slate-800/40 dark:border-slate-700/50">
-                        <div class="flex items-center justify-between text-[10px] font-mono leading-none mb-1 gap-1">
+                    <div class="flex-1 min-w-[110px] flex flex-col justify-between pl-2 border-l border-slate-800/40 dark:border-slate-700/50">
+                        <div class="flex items-center justify-between text-[10px] font-mono leading-none mb-0.5 gap-1">
                             <span id="breadth-hist-label" class="text-slate-400 font-sans shrink-0" title="红线=上涨家数，绿线=下跌家数；按住向右拖动查看历史，滚轮缩放，双击回今">近1月 · 可右拖</span>
                             <span id="breadth-trend-hover" class="text-rose-400 font-semibold truncate text-right">--</span>
                         </div>
-                        <div id="breadth-history-chart" class="w-full flex-1 min-h-[70px] relative select-none cursor-grab" title="红线=上涨，绿线=下跌；按住向右拖动查看历史，滚轮缩放，双击回最新"></div>
+                        <div id="breadth-history-chart" class="w-full flex-1 min-h-[66px] relative select-none cursor-grab" title="红线=上涨，绿线=下跌；按住向右拖动查看历史，滚轮缩放，双击回最新"></div>
                         <div class="flex items-center justify-between text-[9px] font-mono text-slate-500 leading-none mt-0.5">
                             <span id="breadth-hist-start">--</span>
                             <span id="breadth-hist-mid">--</span>
@@ -3094,21 +3097,21 @@
                         </div>
                     </div>
                 </div>
-                <div class="glass-card p-4 sm:p-5 rounded-2xl flex items-stretch justify-between gap-3">
+                <div class="glass-card p-2.5 sm:p-3 rounded-xl flex items-stretch justify-between gap-2">
                     <div class="shrink-0 flex flex-col justify-between">
                         <p class="text-xs text-slate-400">涨停 / 炸板率</p>
-                        <div class="flex items-baseline space-x-2.5 mt-1 font-mono whitespace-nowrap">
+                        <div class="flex items-baseline space-x-2 mt-0.5 font-mono whitespace-nowrap">
                             <span id="zt-count-label" class="text-2xl font-bold text-rose-500">72 涨停</span>
                             <span id="zt-broken-label" class="text-sm font-semibold text-amber-400">12.5% 炸板</span>
                         </div>
-                        <p id="zt-dt-ladder-label" class="text-xs text-slate-500 mt-2 whitespace-nowrap">跌停 2 家 · 连板梯队高度 5 连板</p>
+                        <p id="zt-dt-ladder-label" class="text-xs text-slate-500 mt-1 whitespace-nowrap">跌停 2 家 · 连板梯队高度 5 连板</p>
                     </div>
-                    <div class="flex-1 min-w-[115px] flex flex-col justify-between pl-2 border-l border-slate-800/40 dark:border-slate-700/50">
-                        <div class="flex items-center justify-between text-[10px] font-mono leading-none mb-1 gap-1">
+                    <div class="flex-1 min-w-[110px] flex flex-col justify-between pl-2 border-l border-slate-800/40 dark:border-slate-700/50">
+                        <div class="flex items-center justify-between text-[10px] font-mono leading-none mb-0.5 gap-1">
                             <span id="limits-hist-label" class="text-slate-400 font-sans shrink-0" title="红线=涨停家数，绿线=跌停家数，黄虚线=炸板率%；按住向右拖动查看历史，滚轮缩放，双击回今">近1月 · 可右拖</span>
                             <span id="limits-trend-hover" class="text-amber-400 font-semibold truncate text-right">--</span>
                         </div>
-                        <div id="limits-history-chart" class="w-full flex-1 min-h-[70px] relative select-none cursor-grab" title="红线=涨停，绿线=跌停，黄虚线=炸板率%；按住向右拖动查看历史，滚轮缩放，双击回最新"></div>
+                        <div id="limits-history-chart" class="w-full flex-1 min-h-[66px] relative select-none cursor-grab" title="红线=涨停，绿线=跌停，黄虚线=炸板率%；按住向右拖动查看历史，滚轮缩放，双击回最新"></div>
                         <div class="flex items-center justify-between text-[9px] font-mono text-slate-500 leading-none mt-0.5">
                             <span id="limits-hist-start">--</span>
                             <span id="limits-hist-mid">--</span>
@@ -3116,19 +3119,19 @@
                         </div>
                     </div>
                 </div>
-                <div class="glass-card p-4 sm:p-5 rounded-2xl flex items-stretch justify-between gap-3">
+                <div class="glass-card p-2.5 sm:p-3 rounded-xl flex items-stretch justify-between gap-2">
                     <div class="shrink-0 flex flex-col justify-between">
                         <p class="text-xs text-slate-400">两市总成交额</p>
-                        <h3 id="total-turnover-label" class="text-2xl font-bold text-white mt-1 font-mono whitespace-nowrap">16,472 <span
+                        <h3 id="total-turnover-label" class="text-2xl font-bold text-white mt-0.5 font-mono whitespace-nowrap">16,472 <span
                                 class="text-xs text-slate-400 font-normal">亿元</span></h3>
-                        <p id="turnover-diff-label" class="text-xs text-emerald-400 mt-2 font-mono whitespace-nowrap">较昨日缩量 -2,085 亿</p>
+                        <p id="turnover-diff-label" class="text-xs text-emerald-400 mt-1 font-mono whitespace-nowrap">较昨日缩量 -2,085 亿</p>
                     </div>
-                    <div class="flex-1 min-w-[115px] flex flex-col justify-between pl-2 border-l border-slate-800/40 dark:border-slate-700/50">
-                        <div class="flex items-center justify-between text-[10px] font-mono leading-none mb-1 gap-1">
+                    <div class="flex-1 min-w-[110px] flex flex-col justify-between pl-2 border-l border-slate-800/40 dark:border-slate-700/50">
+                        <div class="flex items-center justify-between text-[10px] font-mono leading-none mb-0.5 gap-1">
                             <span id="turnover-hist-label" class="text-slate-400 font-sans shrink-0" title="沪深两市真实日成交额走势；按住向右拖动查看历史，滚轮缩放，双击回今">近1月 · 可右拖</span>
                             <span id="turnover-trend-hover" class="text-cyan-400 font-semibold truncate text-right">--</span>
                         </div>
-                        <div id="turnover-history-chart" class="w-full flex-1 min-h-[70px] relative select-none cursor-grab" title="沪深两市真实日成交额；按住向右拖动查看历史，滚轮缩放，双击回最新"></div>
+                        <div id="turnover-history-chart" class="w-full flex-1 min-h-[66px] relative select-none cursor-grab" title="沪深两市真实日成交额；按住向右拖动查看历史，滚轮缩放，双击回最新"></div>
                         <div class="flex items-center justify-between text-[9px] font-mono text-slate-500 leading-none mt-0.5">
                             <span id="turnover-hist-start">--</span>
                             <span id="turnover-hist-mid">--</span>
@@ -3140,7 +3143,7 @@
 
             <!-- 情绪—仓位硬风控条 + ETF宽基资金暗线 -->
             <div id="dash-risk-control-banner"
-                class="glass-card px-4 py-2.5 rounded-xl border border-amber-500/30 bg-amber-950/15 flex flex-col lg:flex-row lg:items-center justify-between gap-2 text-xs">
+                class="glass-card px-3 py-1.5 rounded-xl border border-amber-500/30 bg-amber-950/15 flex flex-col lg:flex-row lg:items-center justify-between gap-1.5 text-xs">
                 <div class="flex items-center flex-wrap gap-2">
                     <span id="dash-risk-light-badge"
                         class="px-2.5 py-0.5 rounded-full font-bold bg-amber-500/20 text-amber-300 border border-amber-500/40 whitespace-nowrap">🟡 黄灯控仓</span>
@@ -3149,22 +3152,22 @@
                     <span id="dash-risk-discipline" class="text-slate-300 leading-snug">看主线、盯资金、辨趋势、等确定性 · 敬畏市场，尊重资金</span>
                 </div>
                 <div onclick="switchTab('etfdata')" title="点击进入重点ETF资金监控面板"
-                    class="flex items-center space-x-2 px-2.5 py-1 rounded-lg bg-slate-900/80 border border-slate-700/70 hover:border-cyan-500/60 cursor-pointer transition shrink-0">
+                    class="flex items-center space-x-2 px-2.5 py-0.5 rounded-lg bg-slate-900/80 border border-slate-700/70 hover:border-cyan-500/60 cursor-pointer transition shrink-0">
                     <span class="text-[10px] text-slate-400">ETF暗线</span>
                     <span id="dash-etf-style-bias" class="text-[11px] font-semibold text-cyan-300">--</span>
                     <span id="dash-etf-flow-1d" class="text-[11px] font-mono text-rose-400">--</span>
                 </div>
             </div>
 
-            <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-1.5">
                 <!-- 2. 行业板块 与 板块成分股 (精炼列名，全信息无滚动条呈现) -->
-                <div class="glass-card p-3.5 lg:p-4 rounded-2xl lg:col-span-8 xl:col-span-8 2xl:col-span-7 flex flex-col min-w-0">
-                    <div class="grid grid-cols-1 md:grid-cols-2 gap-4 h-full">
+                <div class="glass-card p-2 lg:p-2.5 rounded-xl lg:col-span-8 xl:col-span-8 2xl:col-span-7 flex flex-col min-w-0">
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-2 h-full">
                         <!-- 板块信息 (占 1/2 of 2/3) -->
                         <div
-                            class="flex flex-col border-b md:border-b-0 md:border-r border-slate-800/80 pb-4 md:pb-0 md:pr-2">
+                            class="flex flex-col border-b md:border-b-0 md:border-r border-slate-800/80 pb-2 md:pb-0 md:pr-1.5">
                             <!-- 顶部标题与筛选排序工具栏 (支持 概念板块 / 行业板块 切换，默认概念板块) -->
-                            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-2.5">
+                            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 mb-1.5">
                                 <div class="flex items-center space-x-1.5 flex-wrap gap-y-1">
                                     <div class="board-tab-switcher" role="tablist" aria-label="板块类型切换">
                                         <button type="button" id="board-tab-concept" role="tab" aria-selected="true"
@@ -3263,8 +3266,8 @@
                         </div>
 
                         <!-- 板块成分股信息 (占 1/2 of 2/3) -->
-                        <div class="flex flex-col md:pl-1">
-                            <div class="flex justify-between items-center mb-3">
+                        <div class="flex flex-col md:pl-0.5">
+                            <div class="flex justify-between items-center mb-1.5">
                                 <h4 class="text-sm font-semibold text-slate-200 flex items-center">
                                     <i data-lucide="list-tree" class="w-4 h-4 mr-2 text-amber-400"></i>
                                     <span id="sector-stocks-title">核心成分股</span>
@@ -3327,9 +3330,9 @@
                 </div>
 
                 <!-- 2. 行业核心成分股 缠论月周日多周期共振 K线窗口 (适当增加宽度，开阔呈现) -->
-                <div id="sector-chanlun-card" class="glass-card p-3 sm:p-4 rounded-2xl lg:col-span-4 xl:col-span-4 2xl:col-span-5 flex flex-col justify-between relative overflow-hidden min-w-0" style="min-height: 460px;">
+                <div id="sector-chanlun-card" class="glass-card p-2 sm:p-2.5 rounded-xl lg:col-span-4 xl:col-span-4 2xl:col-span-5 flex flex-col justify-between relative overflow-hidden min-w-0" style="min-height: 440px;">
                     <!-- 顶部标题与控制工具栏 -->
-                    <div class="flex flex-wrap justify-between items-center gap-2 mb-2 pb-2 border-b border-slate-800/80">
+                    <div class="flex flex-wrap justify-between items-center gap-1.5 mb-1 pb-1 border-b border-slate-800/80">
                         <div class="flex items-center space-x-2 flex-wrap gap-y-1">
                             <select id="sector-cl-select-preset" onchange="changeSectorChanlunPeriod(this.value)" class="h-5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 rounded px-1 font-mono text-[10px] sm:text-[10.5px] outline-none cursor-pointer hover:border-cyan-400 transition" title="切换核心成分股缠论分析周期">
                                 <optgroup label="多周期立体共振">
@@ -3398,9 +3401,9 @@
             </div>
 
             <!-- Watchlist Real-Time Monitoring Pool (自选监控实时行情池) -->
-            <div class="glass-card p-5 rounded-2xl space-y-4">
+            <div class="glass-card p-2.5 sm:p-3 rounded-xl space-y-2">
                 <div
-                    class="flex flex-col md:flex-row md:items-center justify-between gap-3 border-b border-slate-800/80 pb-3.5">
+                    class="flex flex-col md:flex-row md:items-center justify-between gap-2 border-b border-slate-800/80 pb-2">
                     <div class="flex items-center space-x-3">
                         <h4 class="text-sm font-semibold text-slate-200 flex items-center">
                             <i data-lucide="star" class="w-4 h-4 mr-2 text-amber-400"></i>
@@ -19954,10 +19957,10 @@
                             const isGreen = rc.light === 'green';
                             const isRed = rc.light === 'red';
                             rcBanner.className = isRed
-                                ? 'glass-card px-4 py-2.5 rounded-xl border border-rose-500/45 bg-rose-950/20 flex flex-col lg:flex-row lg:items-center justify-between gap-2 text-xs'
+                                ? 'glass-card px-3 py-1.5 rounded-xl border border-rose-500/45 bg-rose-950/20 flex flex-col lg:flex-row lg:items-center justify-between gap-1.5 text-xs'
                                 : (isGreen
-                                    ? 'glass-card px-4 py-2.5 rounded-xl border border-emerald-500/40 bg-emerald-950/15 flex flex-col lg:flex-row lg:items-center justify-between gap-2 text-xs'
-                                    : 'glass-card px-4 py-2.5 rounded-xl border border-amber-500/35 bg-amber-950/15 flex flex-col lg:flex-row lg:items-center justify-between gap-2 text-xs');
+                                    ? 'glass-card px-3 py-1.5 rounded-xl border border-emerald-500/40 bg-emerald-950/15 flex flex-col lg:flex-row lg:items-center justify-between gap-1.5 text-xs'
+                                    : 'glass-card px-3 py-1.5 rounded-xl border border-amber-500/35 bg-amber-950/15 flex flex-col lg:flex-row lg:items-center justify-between gap-1.5 text-xs');
                             if (rcLight) {
                                 rcLight.textContent = `${rc.light_emoji || ''} ${rc.level_label || ''}`;
                                 rcLight.className = isRed
