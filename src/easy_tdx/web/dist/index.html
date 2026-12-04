@@ -613,15 +613,20 @@
             background: #ffffff !important;
         }
 
+        /* 缠论视图整页紧致全屏显示：收窄外层 main 边距，杜绝底部留白引发纵向滚动条 */
+        body:has(#view-chanlun:not(.hidden)) > main {
+            padding: 2px 8px 4px 8px !important;
+        }
+
         #cl-charts-split-container {
-            min-height: 380px;
+            min-height: 0;
         }
         #cl-chart-card-left,
         #cl-chart-card-w2,
         #cl-chart-card-right,
         #cl-chart-card-w4 {
-            height: calc(100vh - 240px);
-            min-height: 380px;
+            height: calc(50vh - 110px);
+            min-height: 180px;
             display: flex;
             flex-direction: column;
         }
@@ -4944,11 +4949,11 @@
         </section>
 
         <!-- ==================== 12. 缠论多周期立体同图共振 (Chanlun Resonance) ==================== -->
-        <section id="view-chanlun" class="space-y-3 hidden !mt-0 !pt-0">
+        <section id="view-chanlun" class="space-y-1 hidden !mt-0 !pt-0">
             <!-- 缠论主控面板卡片 (参考K线弹窗风格: 标的属性/现价/极值/估值指标/操作工具) -->
-            <div class="glass-card bg-[#0b0f19]/85 border border-slate-200 dark:border-slate-700/60 rounded-2xl p-3 sm:p-4 space-y-2.5 shadow-xl backdrop-blur-xl relative z-40 overflow-visible">
+            <div class="glass-card bg-[#0b0f19]/85 border border-slate-200 dark:border-slate-700/60 rounded-xl px-2.5 py-1.5 sm:px-3 sm:py-1.5 space-y-1 shadow-xl backdrop-blur-xl relative z-40 overflow-visible">
                 <!-- Row 1: Stock Symbol, Name, Live Price, Strategy/Resonance Status, Visible Extrema, Valuation & Tools -->
-                <div class="border-b border-slate-200 dark:border-slate-800/80 pb-2 space-y-2 relative z-40 overflow-visible">
+                <div class="border-b border-slate-200 dark:border-slate-800/80 pb-1 space-y-1 relative z-40 overflow-visible">
                     <div class="flex items-center space-x-1.5 sm:space-x-2 flex-wrap gap-y-1.5">
                         <span id="cl-board-badge" class="px-1.5 py-0.5 rounded text-xs font-bold text-orange-400 bg-orange-400/10 border border-orange-400/30">--</span>
                         <span id="cl-full-symbol" class="text-sm sm:text-base font-bold font-mono text-white">--</span>
@@ -5246,18 +5251,18 @@
 
 
 
-            <!-- ECharts 主图呈现区 (支持单窗口 / 双窗口 / 四窗口分屏，默认四窗口) -->
-            <div id="cl-charts-split-container" class="grid grid-cols-1 xl:grid-cols-2 gap-3 w-full">
+            <!-- ECharts 主图呈现区 (支持单窗口 / 双窗口 / 四窗口分屏，默认四窗口，紧凑间距整页无滚动条) -->
+            <div id="cl-charts-split-container" class="grid grid-cols-1 xl:grid-cols-2 gap-1.5 w-full">
                 <!-- 窗口 1: 月·周·日 (左上窗/第1窗) -->
-                <div id="cl-chart-card-left" class="min-w-0 glass-card bg-[#0b0f19]/90 border border-slate-200 dark:border-slate-700/60 rounded-2xl p-2 sm:p-2.5 relative shadow-2xl backdrop-blur-xl flex flex-col">
+                <div id="cl-chart-card-left" class="min-w-0 glass-card bg-[#0b0f19]/90 border border-slate-200 dark:border-slate-700/60 rounded-xl p-1.5 relative shadow-2xl backdrop-blur-xl flex flex-col">
                     <!-- 加载中遮罩 -->
-                    <div id="cl-loading-overlay" style="display: none;" class="absolute inset-0 bg-slate-950/70 backdrop-blur-xs rounded-2xl z-10 flex flex-col items-center justify-center space-y-2 text-purple-400">
+                    <div id="cl-loading-overlay" style="display: none;" class="absolute inset-0 bg-slate-950/70 backdrop-blur-xs rounded-xl z-10 flex flex-col items-center justify-center space-y-2 text-purple-400">
                         <i data-lucide="loader-2" class="w-8 h-8 animate-spin"></i>
                         <span class="text-xs font-mono font-medium">正在拉取窗口1数据并执行缠论立体共振计算...</span>
                     </div>
 
                     <!-- 顶部条：第1窗标识 + 预设切换 + 形态胶囊 -->
-                    <div class="flex items-center justify-between border-b border-slate-200 dark:border-slate-800/60 pb-1.5 mb-1 px-1 shrink-0 flex-nowrap overflow-hidden h-7.5 min-h-[30px] max-h-[30px]">
+                    <div class="flex items-center justify-between border-b border-slate-200 dark:border-slate-800/60 pb-0.5 mb-0.5 px-1 shrink-0 flex-nowrap overflow-hidden h-6 min-h-[24px] max-h-[24px]">
                         <div class="flex items-center space-x-2">
                             <span id="cl-pill-left" class="px-2 py-0.5 rounded text-[11px] font-bold bg-slate-100 dark:bg-slate-900/90 text-slate-700 dark:text-slate-300 border border-slate-300 dark:border-slate-700 shrink-0 shadow-xs">窗1: 月·周·日</span>
                             <div id="cl-chart-title-tag" class="text-[11.5px] font-bold font-mono text-slate-800 dark:text-slate-200 tracking-wide flex items-center">
@@ -5306,15 +5311,15 @@
                 </div>
 
                 <!-- 窗口 2: 季·月·周 (右上窗/第2窗) -->
-                <div id="cl-chart-card-w2" class="min-w-0 glass-card bg-[#0b0f19]/90 border border-slate-200 dark:border-slate-700/60 rounded-2xl p-2 sm:p-2.5 relative shadow-2xl backdrop-blur-xl flex flex-col">
+                <div id="cl-chart-card-w2" class="min-w-0 glass-card bg-[#0b0f19]/90 border border-slate-200 dark:border-slate-700/60 rounded-xl p-1.5 relative shadow-2xl backdrop-blur-xl flex flex-col">
                     <!-- 加载中遮罩 -->
-                    <div id="cl-loading-overlay-w2" style="display: none;" class="absolute inset-0 bg-slate-950/70 backdrop-blur-xs rounded-2xl z-10 flex flex-col items-center justify-center space-y-2 text-emerald-400">
+                    <div id="cl-loading-overlay-w2" style="display: none;" class="absolute inset-0 bg-slate-950/70 backdrop-blur-xs rounded-xl z-10 flex flex-col items-center justify-center space-y-2 text-emerald-400">
                         <i data-lucide="loader-2" class="w-8 h-8 animate-spin"></i>
                         <span class="text-xs font-mono font-medium">正在拉取窗口2数据并执行缠论立体共振计算...</span>
                     </div>
 
                     <!-- 顶部条：第2窗标识 + 预设切换 + 形态胶囊 -->
-                    <div class="flex items-center justify-between border-b border-slate-200 dark:border-slate-800/60 pb-1.5 mb-1 px-1 shrink-0 flex-nowrap overflow-hidden h-7.5 min-h-[30px] max-h-[30px]">
+                    <div class="flex items-center justify-between border-b border-slate-200 dark:border-slate-800/60 pb-0.5 mb-0.5 px-1 shrink-0 flex-nowrap overflow-hidden h-6 min-h-[24px] max-h-[24px]">
                         <div class="flex items-center space-x-2">
                             <span id="cl-pill-w2" class="px-2 py-0.5 rounded text-[11px] font-bold bg-slate-100 dark:bg-slate-900/90 text-slate-700 dark:text-slate-300 border border-slate-300 dark:border-slate-700 shrink-0 shadow-xs">窗2: 季·月·周</span>
                             <div id="cl-chart-title-tag-w2" class="text-[11.5px] font-bold font-mono text-slate-800 dark:text-slate-200 tracking-wide flex items-center">
@@ -5363,15 +5368,15 @@
                 </div>
 
                 <!-- 窗口 3: 周·日·30F (左下窗/第3窗) -->
-                <div id="cl-chart-card-right" class="min-w-0 glass-card bg-[#0b0f19]/90 border border-slate-200 dark:border-slate-700/60 rounded-2xl p-2 sm:p-2.5 relative shadow-2xl backdrop-blur-xl flex flex-col">
+                <div id="cl-chart-card-right" class="min-w-0 glass-card bg-[#0b0f19]/90 border border-slate-200 dark:border-slate-700/60 rounded-xl p-1.5 relative shadow-2xl backdrop-blur-xl flex flex-col">
                     <!-- 加载中遮罩 -->
-                    <div id="cl-loading-overlay-right" style="display: none;" class="absolute inset-0 bg-slate-950/70 backdrop-blur-xs rounded-2xl z-10 flex flex-col items-center justify-center space-y-2 text-cyan-400">
+                    <div id="cl-loading-overlay-right" style="display: none;" class="absolute inset-0 bg-slate-950/70 backdrop-blur-xs rounded-xl z-10 flex flex-col items-center justify-center space-y-2 text-cyan-400">
                         <i data-lucide="loader-2" class="w-8 h-8 animate-spin"></i>
                         <span class="text-xs font-mono font-medium">正在拉取窗口3数据并执行缠论立体共振计算...</span>
                     </div>
 
                     <!-- 顶部条：第3窗标识 + 预设切换 + 形态胶囊 -->
-                    <div class="flex items-center justify-between border-b border-slate-200 dark:border-slate-800/60 pb-1.5 mb-1 px-1 shrink-0 flex-nowrap overflow-hidden h-7.5 min-h-[30px] max-h-[30px]">
+                    <div class="flex items-center justify-between border-b border-slate-200 dark:border-slate-800/60 pb-0.5 mb-0.5 px-1 shrink-0 flex-nowrap overflow-hidden h-6 min-h-[24px] max-h-[24px]">
                         <div class="flex items-center space-x-2">
                             <span id="cl-pill-right" class="px-2 py-0.5 rounded text-[11px] font-bold bg-slate-100 dark:bg-slate-900/90 text-slate-700 dark:text-slate-300 border border-slate-300 dark:border-slate-700 shrink-0 shadow-xs">窗3: 周·日·30F</span>
                             <div id="cl-chart-title-tag-right" class="text-[11.5px] font-bold font-mono text-slate-800 dark:text-slate-200 tracking-wide flex items-center">
@@ -5423,15 +5428,15 @@
                 </div>
 
                 <!-- 窗口 4: 日·30F·5F (右下窗/第4窗) -->
-                <div id="cl-chart-card-w4" class="min-w-0 glass-card bg-[#0b0f19]/90 border border-slate-200 dark:border-slate-700/60 rounded-2xl p-2 sm:p-2.5 relative shadow-2xl backdrop-blur-xl flex flex-col">
+                <div id="cl-chart-card-w4" class="min-w-0 glass-card bg-[#0b0f19]/90 border border-slate-200 dark:border-slate-700/60 rounded-xl p-1.5 relative shadow-2xl backdrop-blur-xl flex flex-col">
                     <!-- 加载中遮罩 -->
-                    <div id="cl-loading-overlay-w4" style="display: none;" class="absolute inset-0 bg-slate-950/70 backdrop-blur-xs rounded-2xl z-10 flex flex-col items-center justify-center space-y-2 text-amber-400">
+                    <div id="cl-loading-overlay-w4" style="display: none;" class="absolute inset-0 bg-slate-950/70 backdrop-blur-xs rounded-xl z-10 flex flex-col items-center justify-center space-y-2 text-amber-400">
                         <i data-lucide="loader-2" class="w-8 h-8 animate-spin"></i>
                         <span class="text-xs font-mono font-medium">正在拉取窗口4数据并执行缠论立体共振计算...</span>
                     </div>
 
                     <!-- 顶部条：第4窗标识 + 预设切换 + 形态胶囊 -->
-                    <div class="flex items-center justify-between border-b border-slate-200 dark:border-slate-800/60 pb-1.5 mb-1 px-1 shrink-0 flex-nowrap overflow-hidden h-7.5 min-h-[30px] max-h-[30px]">
+                    <div class="flex items-center justify-between border-b border-slate-200 dark:border-slate-800/60 pb-0.5 mb-0.5 px-1 shrink-0 flex-nowrap overflow-hidden h-6 min-h-[24px] max-h-[24px]">
                         <div class="flex items-center space-x-2">
                             <span id="cl-pill-w4" class="px-2 py-0.5 rounded text-[11px] font-bold bg-slate-100 dark:bg-slate-900/90 text-slate-700 dark:text-slate-300 border border-slate-300 dark:border-slate-700 shrink-0 shadow-xs">窗4: 日·30F·5F</span>
                             <div id="cl-chart-title-tag-w4" class="text-[11.5px] font-bold font-mono text-slate-800 dark:text-slate-200 tracking-wide flex items-center">
@@ -27951,34 +27956,53 @@ window.renderTsChanlunDiagnosis = function(pane, cleanCode, sName, data) {
             const chanlunView = document.getElementById('view-chanlun');
             if (chanlunView && chanlunView.classList.contains('hidden')) return;
 
-            const rect = splitContainer.getBoundingClientRect();
-            const topOffset = rect.top;
-            const bottomMargin = 12;
-            let targetH = window.innerHeight - Math.max(0, topOffset) - bottomMargin;
-
-            if (targetH < 380 || topOffset <= 0) {
-                targetH = Math.max(480, window.innerHeight - 200);
+            // 监听顶部主控面板高度变化（热门股票标签异步加载、四维门禁条展开、换行等），自动实时重算以始终保持零滚动条
+            if (!window._clHeaderResizeObserver && typeof ResizeObserver !== 'undefined' && chanlunView) {
+                const topCard = chanlunView.querySelector(':scope > .glass-card');
+                if (topCard) {
+                    let _roRaf = null;
+                    window._clHeaderResizeObserver = new ResizeObserver(() => {
+                        if (_roRaf) cancelAnimationFrame(_roRaf);
+                        _roRaf = requestAnimationFrame(() => {
+                            _roRaf = null;
+                            adjustChanlunLayoutHeight();
+                        });
+                    });
+                    window._clHeaderResizeObserver.observe(topCard);
+                }
             }
-            targetH = Math.max(400, Math.floor(targetH));
+
+            const rect = splitContainer.getBoundingClientRect();
+            const topOffset = Math.max(0, rect.top + window.scrollY);
+            const bottomMargin = 6;
+            const rowGap = 6; // matches gap-1.5
+            let targetH = window.innerHeight - topOffset - bottomMargin;
+
+            if (targetH < 320 || topOffset <= 0) {
+                targetH = Math.max(360, window.innerHeight - 180);
+            }
+            targetH = Math.floor(targetH);
 
             const cardLeft = document.getElementById('cl-chart-card-left');
             const cardW2 = document.getElementById('cl-chart-card-w2');
             const cardRight = document.getElementById('cl-chart-card-right');
             const cardW4 = document.getElementById('cl-chart-card-w4');
 
-
-
             if (_clWindowMode === 'quad' || _clWindowMode === 'dual') {
-                const quadH = Math.max(330, Math.floor((targetH - 12) / 2));
-                if (cardLeft) { cardLeft.style.height = `${quadH}px`; cardLeft.style.minHeight = ''; }
-                if (cardW2) { cardW2.style.height = `${quadH}px`; cardW2.style.minHeight = ''; }
-                if (cardRight) { cardRight.style.height = `${quadH}px`; cardRight.style.minHeight = ''; }
-                if (cardW4) { cardW4.style.height = `${quadH}px`; cardW4.style.minHeight = ''; }
+                const quadH = Math.max(160, Math.floor((targetH - rowGap) / 2));
+                [cardLeft, cardW2, cardRight, cardW4].forEach(card => {
+                    if (card) {
+                        card.style.height = `${quadH}px`;
+                        card.style.minHeight = '0px';
+                    }
+                });
             } else {
-                if (cardLeft) { cardLeft.style.height = `${targetH}px`; cardLeft.style.minHeight = `${targetH}px`; }
-                if (cardW2) { cardW2.style.height = `${targetH}px`; cardW2.style.minHeight = `${targetH}px`; }
-                if (cardRight) { cardRight.style.height = `${targetH}px`; cardRight.style.minHeight = `${targetH}px`; }
-                if (cardW4) { cardW4.style.height = `${targetH}px`; cardW4.style.minHeight = `${targetH}px`; }
+                [cardLeft, cardW2, cardRight, cardW4].forEach(card => {
+                    if (card) {
+                        card.style.height = `${targetH}px`;
+                        card.style.minHeight = '0px';
+                    }
+                });
             }
 
             if (window.chanlunChart) window.chanlunChart.resize();
@@ -28000,22 +28024,22 @@ window.renderTsChanlunDiagnosis = function(pane, cleanCode, sName, data) {
             const cardW4 = document.getElementById('cl-chart-card-w4');
 
             if (mode === 'quad') {
-                if (splitContainer) splitContainer.className = 'grid grid-cols-1 xl:grid-cols-2 gap-3 w-full';
+                if (splitContainer) splitContainer.className = 'grid grid-cols-1 xl:grid-cols-2 gap-1.5 w-full';
                 if (cardLeft) {
                     cardLeft.style.display = '';
-                    cardLeft.className = 'min-w-0 glass-card bg-[#0b0f19]/90 border border-slate-200 dark:border-slate-700/60 rounded-2xl p-2 sm:p-2.5 relative shadow-2xl backdrop-blur-xl flex flex-col';
+                    cardLeft.className = 'min-w-0 glass-card bg-[#0b0f19]/90 border border-slate-200 dark:border-slate-700/60 rounded-xl p-1.5 relative shadow-2xl backdrop-blur-xl flex flex-col';
                 }
                 if (cardW2) {
                     cardW2.style.display = '';
-                    cardW2.className = 'min-w-0 glass-card bg-[#0b0f19]/90 border border-slate-200 dark:border-slate-700/60 rounded-2xl p-2 sm:p-2.5 relative shadow-2xl backdrop-blur-xl flex flex-col';
+                    cardW2.className = 'min-w-0 glass-card bg-[#0b0f19]/90 border border-slate-200 dark:border-slate-700/60 rounded-xl p-1.5 relative shadow-2xl backdrop-blur-xl flex flex-col';
                 }
                 if (cardRight) {
                     cardRight.style.display = '';
-                    cardRight.className = 'min-w-0 glass-card bg-[#0b0f19]/90 border border-slate-200 dark:border-slate-700/60 rounded-2xl p-2 sm:p-2.5 relative shadow-2xl backdrop-blur-xl flex flex-col';
+                    cardRight.className = 'min-w-0 glass-card bg-[#0b0f19]/90 border border-slate-200 dark:border-slate-700/60 rounded-xl p-1.5 relative shadow-2xl backdrop-blur-xl flex flex-col';
                 }
                 if (cardW4) {
                     cardW4.style.display = '';
-                    cardW4.className = 'min-w-0 glass-card bg-[#0b0f19]/90 border border-slate-200 dark:border-slate-700/60 rounded-2xl p-2 sm:p-2.5 relative shadow-2xl backdrop-blur-xl flex flex-col';
+                    cardW4.className = 'min-w-0 glass-card bg-[#0b0f19]/90 border border-slate-200 dark:border-slate-700/60 rounded-xl p-1.5 relative shadow-2xl backdrop-blur-xl flex flex-col';
                 }
                 setTimeout(() => {
                     adjustChanlunLayoutHeight();
@@ -28026,15 +28050,15 @@ window.renderTsChanlunDiagnosis = function(pane, cleanCode, sName, data) {
                     }
                 }, 50);
             } else if (mode === 'dual_h') {
-                if (splitContainer) splitContainer.className = 'grid grid-cols-1 lg:grid-cols-2 gap-3 w-full';
+                if (splitContainer) splitContainer.className = 'grid grid-cols-1 lg:grid-cols-2 gap-1.5 w-full';
                 if (cardLeft) {
                     cardLeft.style.display = '';
-                    cardLeft.className = 'min-w-0 glass-card bg-[#0b0f19]/90 border border-slate-200 dark:border-slate-700/60 rounded-2xl p-2 sm:p-2.5 relative shadow-2xl backdrop-blur-xl flex flex-col';
+                    cardLeft.className = 'min-w-0 glass-card bg-[#0b0f19]/90 border border-slate-200 dark:border-slate-700/60 rounded-xl p-1.5 relative shadow-2xl backdrop-blur-xl flex flex-col';
                 }
                 if (cardW2) cardW2.style.display = 'none';
                 if (cardRight) {
                     cardRight.style.display = '';
-                    cardRight.className = 'min-w-0 glass-card bg-[#0b0f19]/90 border border-slate-200 dark:border-slate-700/60 rounded-2xl p-2 sm:p-2.5 relative shadow-2xl backdrop-blur-xl flex flex-col';
+                    cardRight.className = 'min-w-0 glass-card bg-[#0b0f19]/90 border border-slate-200 dark:border-slate-700/60 rounded-xl p-1.5 relative shadow-2xl backdrop-blur-xl flex flex-col';
                 }
                 if (cardW4) cardW4.style.display = 'none';
                 setTimeout(() => {
@@ -28046,15 +28070,15 @@ window.renderTsChanlunDiagnosis = function(pane, cleanCode, sName, data) {
                     }
                 }, 50);
             } else if (mode === 'dual') {
-                if (splitContainer) splitContainer.className = 'flex flex-col gap-3 w-full';
+                if (splitContainer) splitContainer.className = 'flex flex-col gap-1.5 w-full';
                 if (cardLeft) {
                     cardLeft.style.display = '';
-                    cardLeft.className = 'w-full min-w-0 glass-card bg-[#0b0f19]/90 border border-slate-200 dark:border-slate-700/60 rounded-2xl p-2 sm:p-2.5 relative shadow-2xl backdrop-blur-xl flex flex-col';
+                    cardLeft.className = 'w-full min-w-0 glass-card bg-[#0b0f19]/90 border border-slate-200 dark:border-slate-700/60 rounded-xl p-1.5 relative shadow-2xl backdrop-blur-xl flex flex-col';
                 }
                 if (cardW2) cardW2.style.display = 'none';
                 if (cardRight) {
                     cardRight.style.display = '';
-                    cardRight.className = 'w-full min-w-0 glass-card bg-[#0b0f19]/90 border border-slate-200 dark:border-slate-700/60 rounded-2xl p-2 sm:p-2.5 relative shadow-2xl backdrop-blur-xl flex flex-col';
+                    cardRight.className = 'w-full min-w-0 glass-card bg-[#0b0f19]/90 border border-slate-200 dark:border-slate-700/60 rounded-xl p-1.5 relative shadow-2xl backdrop-blur-xl flex flex-col';
                 }
                 if (cardW4) cardW4.style.display = 'none';
                 setTimeout(() => {
@@ -28066,10 +28090,10 @@ window.renderTsChanlunDiagnosis = function(pane, cleanCode, sName, data) {
                     }
                 }, 50);
             } else {
-                if (splitContainer) splitContainer.className = 'flex flex-col gap-3 w-full';
+                if (splitContainer) splitContainer.className = 'flex flex-col gap-1.5 w-full';
                 if (cardLeft) {
                     cardLeft.style.display = '';
-                    cardLeft.className = 'w-full glass-card bg-[#0b0f19]/90 border border-slate-200 dark:border-slate-700/60 rounded-2xl p-2 sm:p-2.5 relative shadow-2xl backdrop-blur-xl flex flex-col';
+                    cardLeft.className = 'w-full glass-card bg-[#0b0f19]/90 border border-slate-200 dark:border-slate-700/60 rounded-xl p-1.5 relative shadow-2xl backdrop-blur-xl flex flex-col';
                 }
                 if (cardW2) cardW2.style.display = 'none';
                 if (cardRight) cardRight.style.display = 'none';
@@ -29479,6 +29503,10 @@ window.renderTsChanlunDiagnosis = function(pane, cleanCode, sName, data) {
                     }
                     if (divEl) {
                         divEl.classList.add('hidden');
+                    }
+                    // 四维门禁条展示后顶部控制区高度变化，立即重算图表视口高度确保整页零滚动条
+                    if (typeof adjustChanlunLayoutHeight === 'function') {
+                        requestAnimationFrame(() => adjustChanlunLayoutHeight());
                     }
                 }
             } catch (_) { }
