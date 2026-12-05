@@ -48,29 +48,44 @@ COMMON_STOCKS = [
 COMMON_INDICES = [
     {"code": "999999", "name": "上证指数", "market": "SH", "pinyin": "SZZS"},
     {"code": "000001.SH", "name": "上证指数", "market": "SH", "pinyin": "SZZS"},
-    {"code": "SH000001", "name": "上证指数", "market": "SH", "pinyin": "SZZS"},
     {"code": "399001", "name": "深证成指", "market": "SZ", "pinyin": "SZCZ"},
-    {"code": "399001.SZ", "name": "深证成指", "market": "SZ", "pinyin": "SZCZ"},
     {"code": "399006", "name": "创业板指", "market": "SZ", "pinyin": "CYBZ"},
-    {"code": "399006.SZ", "name": "创业板指", "market": "SZ", "pinyin": "CYBZ"},
     {"code": "000688.SH", "name": "科创50", "market": "SH", "pinyin": "KC50"},
-    {"code": "SH000688", "name": "科创50", "market": "SH", "pinyin": "KC50"},
-    {"code": "000688SH", "name": "科创50", "market": "SH", "pinyin": "KC50"},
-    {"code": "999688", "name": "科创50", "market": "SH", "pinyin": "KC50"},
     {"code": "000300.SH", "name": "沪深300", "market": "SH", "pinyin": "HS300"},
-    {"code": "SH000300", "name": "沪深300", "market": "SH", "pinyin": "HS300"},
+    {"code": "000016.SH", "name": "上证50", "market": "SH", "pinyin": "SZ50"},
+    {"code": "000905.SH", "name": "中证500", "market": "SH", "pinyin": "ZZ500"},
+    {"code": "000852.SH", "name": "中证1000", "market": "SH", "pinyin": "ZZ1000"},
     {"code": "399300", "name": "沪深300", "market": "SZ", "pinyin": "HS300"},
-    {"code": "399300.SZ", "name": "沪深300", "market": "SZ", "pinyin": "HS300"},
     {"code": "899050", "name": "北证50", "market": "BJ", "pinyin": "BZ50"},
-    {"code": "899050.BJ", "name": "北证50", "market": "BJ", "pinyin": "BZ50"},
 ]
+
+# 仅用于名称映射的别名（不写入搜索展示列表，避免重复条目与个股代码冲突）
+INDEX_NAME_ALIASES: dict[str, str] = {
+    "SH000001": "上证指数",
+    "000001SH": "上证指数",
+    "399001.SZ": "深证成指",
+    "399006.SZ": "创业板指",
+    "SH000688": "科创50",
+    "000688SH": "科创50",
+    "999688": "科创50",
+    "SH000300": "沪深300",
+    "000300SH": "沪深300",
+    "399300.SZ": "沪深300",
+    "SH000016": "上证50",
+    "000016SH": "上证50",
+    "SH000905": "中证500",
+    "000905SH": "中证500",
+    "SH000852": "中证1000",
+    "000852SH": "中证1000",
+    "899050.BJ": "北证50",
+}
 
 import json
 import threading
 from pathlib import Path
 
 # Fast in-memory map: symbol -> name, symbol -> pinyin, and full stock metadata
-_SYMBOL_NAME_MAP: dict[str, str] = {s["code"]: s["name"] for s in COMMON_STOCKS + COMMON_INDICES}
+_SYMBOL_NAME_MAP: dict[str, str] = {**{s["code"]: s["name"] for s in COMMON_STOCKS + COMMON_INDICES}, **INDEX_NAME_ALIASES}
 _SYMBOL_PINYIN_MAP: dict[str, str] = {s["code"]: s.get("pinyin", "") for s in COMMON_STOCKS + COMMON_INDICES}
 _ALL_STOCKS_MAP: dict[str, dict[str, Any]] = {s["code"]: s for s in COMMON_STOCKS + COMMON_INDICES}
 _STOCK_NAMES_LOADED = False
@@ -169,16 +184,18 @@ def _ensure_stock_names_map():
                             n = str(item.get("name", "")).strip()
                             m = "SH" if item.get("market") == 1 else "SZ"
                             if c and n and not n.startswith("?") and not n.startswith("标的_"):
-                                py = pinyin_dict.get(c) or pinyin_dict.get(c.lstrip("0")) or name_to_pinyin_fallback(n)
-                                _SYMBOL_NAME_MAP[c] = n
-                                _SYMBOL_PINYIN_MAP[c] = py
-                                _ALL_STOCKS_MAP[c] = {
-                                    "symbol": c,
-                                    "code": c,
+                                # 上交所 00xxxx 指数（如 000688 科创50、000001 上证指数）必须带 .SH 后缀，严禁覆盖深市 00xxxx 个股（如 000688 国城矿业）
+                                store_code = f"{c}.SH" if (m == "SH" and c.startswith("00")) else c
+                                py = pinyin_dict.get(store_code) or pinyin_dict.get(c) or pinyin_dict.get(c.lstrip("0")) or name_to_pinyin_fallback(n)
+                                _SYMBOL_NAME_MAP[store_code] = n
+                                _SYMBOL_PINYIN_MAP[store_code] = py
+                                _ALL_STOCKS_MAP[store_code] = {
+                                    "symbol": store_code,
+                                    "code": store_code,
                                     "name": n,
                                     "market": m,
                                     "pinyin": py,
-                                    "display": f"{c} {n}"
+                                    "display": f"{store_code} {n}"
                                 }
                                 loaded_count += 1
                     elif isinstance(content, dict):
@@ -313,7 +330,14 @@ def get_stock_name(symbol: str) -> str:
 
     # 3. Direct Tencent quote lookup (fast, single symbol query)
     try:
-        pfx = "sh" if clean_sym.startswith(("5", "6", "9")) else ("bj" if clean_sym.startswith(("8", "4")) else "sz")
+        is_explicit_sh = ("SH" in raw_sym) and not ("SZ" in raw_sym)
+        is_explicit_sz = ("SZ" in raw_sym) and not ("SH" in raw_sym)
+        if is_explicit_sh:
+            pfx = "sh"
+        elif is_explicit_sz:
+            pfx = "sz"
+        else:
+            pfx = "sh" if clean_sym.startswith(("5", "6", "9")) else ("bj" if clean_sym.startswith(("8", "4")) else "sz")
         url = f"https://qt.gtimg.cn/q=s_{pfx}{clean_sym}"
         req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
         with urlopen_safe(req, timeout=2.5) as resp:
@@ -323,7 +347,8 @@ def get_stock_name(symbol: str) -> str:
                 if len(parts) > 2 and parts[1]:
                     name = parts[1].strip()
                     if name and not name.startswith("?"):
-                        _SYMBOL_NAME_MAP[clean_sym] = name
+                        cache_key = f"{clean_sym}.SH" if (pfx == "sh" and clean_sym.startswith("00")) else clean_sym
+                        _SYMBOL_NAME_MAP[cache_key] = name
                         return name
     except Exception:
         pass
@@ -420,16 +445,21 @@ def search_stocks(query: str, limit: int = 12) -> list[dict[str, Any]]:
                                 clean_name = name_raw
                             clean_name = re.sub(r'[\x00-\x1f\x7f-\x9f]', '', clean_name).strip()
                             if mkt in ("SH", "SZ", "BJ") and code:
-                                _SYMBOL_NAME_MAP[code] = clean_name
-                                _SYMBOL_PINYIN_MAP[code] = pinyin
-                                matched_map[code] = {
-                                    "symbol": code,
-                                    "code": code,
-                                    "name": clean_name,
-                                    "market": mkt,
-                                    "pinyin": pinyin,
-                                    "display": f"{code} {clean_name}"
-                                }
+                                # 严禁将上交所 00xxxx 指数（如 sh000688 科创50）写入裸代码 000688，防止污染深市个股（如 000688 国城矿业）
+                                canon_code = f"{code}.SH" if (mkt == "SH" and code.startswith("00")) else code
+                                if canon_code not in _SYMBOL_NAME_MAP or _SYMBOL_NAME_MAP[canon_code].startswith("标的_"):
+                                    _SYMBOL_NAME_MAP[canon_code] = clean_name
+                                if canon_code not in _SYMBOL_PINYIN_MAP:
+                                    _SYMBOL_PINYIN_MAP[canon_code] = pinyin
+                                if canon_code not in matched_map:
+                                    matched_map[canon_code] = {
+                                        "symbol": canon_code,
+                                        "code": canon_code,
+                                        "name": clean_name,
+                                        "market": mkt,
+                                        "pinyin": pinyin,
+                                        "display": f"{canon_code} {clean_name}"
+                                    }
         except Exception as e:
             logger.debug(f"Smartbox search error: {e}")
 

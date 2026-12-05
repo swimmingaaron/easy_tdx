@@ -165,15 +165,26 @@ def parse_watchlist_data(raw_data: Any) -> list[dict[str, str]]:
     if isinstance(raw_data, list):
         for s in raw_data:
             if isinstance(s, dict):
-                c = str(s.get("code") or s.get("symbol") or "").strip().upper().replace("SH", "").replace("SZ", "").replace("BJ", "")
+                raw_c = str(s.get("code") or s.get("symbol") or "").strip().upper()
                 n = str(s.get("name") or "").strip()
             elif isinstance(s, str):
-                c = s.strip().upper().replace("SH", "").replace("SZ", "").replace("BJ", "")
+                raw_c = s.strip().upper()
                 n = ""
             else:
                 continue
 
-            if c and c not in seen and len(c) == 6 and c.isdigit():
+            is_sh = raw_c.startswith("SH") or raw_c.endswith(".SH") or raw_c.endswith("SH")
+            digits = "".join(ch for ch in raw_c if ch.isdigit())
+            if not digits or len(digits) != 6:
+                continue
+            if digits == "999688":
+                c = "000688.SH"
+            elif is_sh and digits.startswith("00"):
+                c = f"{digits}.SH"
+            else:
+                c = digits
+
+            if c and c not in seen:
                 seen.add(c)
                 if not n or n.startswith("标的_"):
                     n = get_stock_name(c) or c

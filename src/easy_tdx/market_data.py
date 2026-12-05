@@ -177,7 +177,7 @@ def _is_index_symbol(clean_sym: str, market: Market) -> bool:
     """Detect if symbol is a standard index."""
     if clean_sym.startswith("88"):
         return True
-    if market == Market.SH and (clean_sym in ("999999", "000300", "000016", "000010", "000688", "000001") or clean_sym.startswith("99")):
+    if market == Market.SH and (clean_sym in ("999999", "000300", "000016", "000010", "000688", "000001", "000852", "000905", "000985") or clean_sym.startswith("99")):
         return True
     if market == Market.SZ and (clean_sym.startswith("399") or clean_sym in ("399001", "399006", "399300", "399005")):
         return True
@@ -422,6 +422,8 @@ def fetch_security_kline(
             # A. 若非交易时段且已收盘，0 网络请求瞬时秒回
             if disk_cache.is_up_to_date(cached_df, cache_suffix):
                 res = cached_df.iloc[-effective_req_count:].copy().reset_index(drop=True)
+                if len(cached_df) > effective_req_count:
+                    res.attrs["full_history"] = False
                 _CACHE[cache_key] = (now, res)
                 return res
 
@@ -437,11 +439,15 @@ def fetch_security_kline(
                 if delta_df is not None and not delta_df.empty:
                     merged_df = disk_cache.merge_and_update(cache_sym, cache_suffix, cached_df, delta_df, adj_val.name)
                     res = merged_df.iloc[-effective_req_count:].copy().reset_index(drop=True)
+                    if len(merged_df) > effective_req_count:
+                        res.attrs["full_history"] = False
                     _CACHE[cache_key] = (now, res)
                     return res
             except Exception as e:
                 logger.debug(f"增量同步异常，使用磁盘缓存: {e}")
                 res = cached_df.iloc[-effective_req_count:].copy().reset_index(drop=True)
+                if len(cached_df) > effective_req_count:
+                    res.attrs["full_history"] = False
                 _CACHE[cache_key] = (now, res)
                 return res
 
@@ -453,6 +459,8 @@ def fetch_security_kline(
             raw_df.attrs["full_history"] = True
         disk_cache.write_cached(cache_sym, cache_suffix, raw_df, adj_val.name)
         res = raw_df.iloc[-effective_req_count:].copy().reset_index(drop=True)
+        if len(raw_df) > effective_req_count:
+            res.attrs["full_history"] = False
         _CACHE[cache_key] = (now, res)
         return res
 
@@ -683,7 +691,14 @@ def fetch_realtime_pool_quotes(symbols: list[str] | None = None, on_progress: An
             + FieldBit.PE_TTM
             + FieldBit.PE_STATIC
         )
-        mac_pairs = [(int(_get_market(s).value), s) for s in symbols]
+        def _clean_6digit(s: str) -> str:
+            return (
+                str(s).strip().upper()
+                .replace("SH", "").replace("SZ", "").replace("BJ", "")
+                .replace("HY", "").replace("BK", "").replace(".", "")
+            )
+
+        mac_pairs = [(int(_get_market(s).value), _clean_6digit(s)) for s in symbols]
         BATCH_SIZE = 80
         chunks = [mac_pairs[i : i + BATCH_SIZE] for i in range(0, len(mac_pairs), BATCH_SIZE)]
 
@@ -711,6 +726,17 @@ def fetch_realtime_pool_quotes(symbols: list[str] | None = None, on_progress: An
             if df is not None and not df.empty:
                 for row in df.to_dict('records'):
                     code = str(row.get("code", ""))
+                    raw_mkt = row.get("market")
+                    if raw_mkt in (1, "1", "SH", Market.SH):
+                        mkt_str = "SH"
+                    elif raw_mkt in (2, "2", "BJ", Market.BJ):
+                        mkt_str = "BJ"
+                    elif raw_mkt in (0, "0", "SZ", Market.SZ):
+                        mkt_str = "SZ"
+                    else:
+                        mkt_str = _get_market(code).name
+                    full_sym = f"{code}.{mkt_str}"
+                    canon_sym = f"{code}.SH" if (mkt_str == "SH" and code.startswith("00")) else code
                     price = float(row.get("close") or 0.0)
                     pre_close = float(row.get("pre_close") or price)
                     chg_pct = round(((price / max(0.01, pre_close)) - 1.0) * 100, 2) if pre_close > 0 else 0.0
@@ -740,8 +766,10 @@ def fetch_realtime_pool_quotes(symbols: list[str] | None = None, on_progress: An
                     pe_s = _safe_pe(row.get("pe_static"))
                     
                     quotes_list.append({
-                        "symbol": code,
-                        "code": code,
+                        "symbol": canon_sym,
+                        "code": canon_sym,
+                        "full_symbol": full_sym,
+                        "market": mkt_str,
                         "price": round(price, 2),
                         "pre_close": round(pre_close, 2),
                         "open": round(float(row.get("open") or price), 2),
@@ -772,7 +800,7 @@ def fetch_realtime_pool_quotes(symbols: list[str] | None = None, on_progress: An
         logger.debug(f"MacClient realtime pool quotes failed, falling back to standard socket: {e}")
 
     # 2. Fallback to standard TDX socket client
-    pairs = [(_get_market(s), s) for s in symbols]
+    pairs = [(_get_market(s), str(s).strip().upper().replace("SH", "").replace("SZ", "").replace("BJ", "").replace("HY", "").replace("BK", "").replace(".", "")) for s in symbols]
     try:
         client = _get_or_create_client()
         BATCH_SIZE = 70
@@ -782,13 +810,26 @@ def fetch_realtime_pool_quotes(symbols: list[str] | None = None, on_progress: An
             if raw_quotes is not None and not raw_quotes.empty:
                 for _, row in raw_quotes.iterrows():
                     code = str(row.get("code", ""))
+                    raw_mkt = row.get("market")
+                    if raw_mkt in (1, "1", "SH", Market.SH):
+                        mkt_str = "SH"
+                    elif raw_mkt in (2, "2", "BJ", Market.BJ):
+                        mkt_str = "BJ"
+                    elif raw_mkt in (0, "0", "SZ", Market.SZ):
+                        mkt_str = "SZ"
+                    else:
+                        mkt_str = _get_market(code).name
+                    full_sym = f"{code}.{mkt_str}"
+                    canon_sym = f"{code}.SH" if (mkt_str == "SH" and code.startswith("00")) else code
                     price = float(row.get("price") or 0.0)
                     pre_close = float(row.get("pre_close") or price)
                     chg_pct = round(((price / max(0.01, pre_close)) - 1.0) * 100, 2) if pre_close > 0 else 0.0
                     
                     quotes_list.append({
-                        "symbol": code,
-                        "code": code,
+                        "symbol": canon_sym,
+                        "code": canon_sym,
+                        "full_symbol": full_sym,
+                        "market": mkt_str,
                         "price": round(price, 2),
                         "pre_close": round(pre_close, 2),
                         "open": round(float(row.get("open") or price), 2),

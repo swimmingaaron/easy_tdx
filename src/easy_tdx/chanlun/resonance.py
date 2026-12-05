@@ -35,6 +35,22 @@ from easy_tdx.stock_lookup import get_stock_name
 from easy_tdx.MyTT import RSI, KDJ, EXPMA, MA, MACD
 
 
+def _normalize_chanlun_symbol(code: str) -> str:
+    """规范化缠论标的代码，严格保留上交所 00xxxx 指数的 .SH 后缀（如 000688.SH 科创50），避免与深市同名个股（如 000688 国城矿业）冲突。"""
+    raw = str(code or "").strip().upper()
+    if not raw:
+        return "000001"
+    is_sh = raw.startswith("SH") or raw.endswith(".SH") or raw.endswith("SH")
+    digits = "".join(ch for ch in raw if ch.isdigit())
+    if not digits:
+        return "000001"
+    if digits == "999688":
+        return "000688.SH"
+    if is_sh and digits.startswith("00"):
+        return f"{digits}.SH"
+    return digits
+
+
 def safe_float(val: Any, default: float | None = None) -> float | None:
     if val is None:
         return default
@@ -95,8 +111,14 @@ def calculate_inflow_data(
     flow_r = np.clip(body_r * 0.08 + pos_r * 0.06 + chg_r * 0.10, -0.20, 0.20)
     net_inflows = np.round(amt_vals * flow_r, 2)
 
-    # 仅在非历史回溯且日线模式下，使用通达信 Level-2 官方主力净流入进行权威校准（与 quotes.py 弹窗逻辑完全保持一致）
-    if not is_backtracking and is_daily and clean_code and n_len > 0:
+    # 仅在非历史回溯且日线个股模式下，使用通达信 Level-2 官方主力净流入进行权威校准（指数跳过校准）
+    is_index_code = bool(
+        clean_code and (
+            clean_code.upper().endswith(".SH")
+            or clean_code.upper().startswith(("SH00", "88", "99", "399", "899"))
+        )
+    )
+    if not is_backtracking and is_daily and clean_code and not is_index_code and n_len > 0:
         m1_real = 0.0
         m3_real = 0.0
         m5_real = 0.0
@@ -1218,6 +1240,52 @@ def map_pivot_to_base(
 # ==============================================================================
 
 
+def _calc_backtrack_fetch_count(
+    p_name: str,
+    base_cnt: int,
+    cutoff_dt: datetime | None,
+    max_cap: int,
+) -> int:
+    """回溯模式下根据 cutoff_dt 距今天数估算需要向前多拉取的 K 线根数，确保覆盖截止日期并留足历史根数。"""
+    if cutoff_dt is None:
+        return min(base_cnt, max_cap)
+    try:
+        now_dt = datetime.now()
+        c_dt = cutoff_dt.to_pydatetime() if hasattr(cutoff_dt, "to_pydatetime") else cutoff_dt
+        if getattr(c_dt, "tzinfo", None) is not None:
+            c_dt = c_dt.replace(tzinfo=None)
+        gap_days = max(0, (now_dt - c_dt).days)
+    except Exception:
+        gap_days = 0
+    if gap_days <= 0:
+        return min(base_cnt, max_cap)
+
+    gap_trade_days = int(gap_days * 0.72) + 5
+    p_up = p_name.upper()
+    if p_up in ("1F", "1M"):
+        gap_bars = gap_trade_days * 240
+    elif p_up in ("5F", "5M"):
+        gap_bars = gap_trade_days * 48
+    elif p_up in ("15F", "15M"):
+        gap_bars = gap_trade_days * 16
+    elif p_up in ("30F", "30M"):
+        gap_bars = gap_trade_days * 8
+    elif p_up in ("60F", "60M"):
+        gap_bars = gap_trade_days * 4
+    elif p_up in ("120F", "120M"):
+        gap_bars = gap_trade_days * 2
+    elif p_up in ("DAY", "D"):
+        gap_bars = gap_trade_days
+    elif p_up in ("WEEK", "W"):
+        gap_bars = int(gap_days / 7) + 4
+    elif p_up in ("MONTH", "M"):
+        gap_bars = int(gap_days / 30) + 2
+    else:
+        gap_bars = int(gap_days / 90) + 2
+
+    return min(max_cap, max(base_cnt, base_cnt + gap_bars))
+
+
 def analyze_multi_period_resonance(
     code: str = "000001",
     periods: list[str] | str | None = None,
@@ -1239,16 +1307,7 @@ def analyze_multi_period_resonance(
         force_refresh: 是否强制穿透缓存获取最新实时行情
         screener_mode: 选股极速模式（跳过图表与技术指标组装，专注于中枢与买卖点判定）
     """
-    clean_code = (
-        str(code)
-        .strip()
-        .upper()
-        .replace("SZ", "")
-        .replace("SH", "")
-        .replace("BJ", "")
-    )
-    if not clean_code:
-        clean_code = "000001"
+    clean_code = _normalize_chanlun_symbol(code)
 
     p_list = parse_three_periods(periods)
     high_p, mid_p, low_p = p_list[0], p_list[1], p_list[2]
@@ -1257,7 +1316,7 @@ def analyze_multi_period_resonance(
     board_code = ""
     try:
         from easy_tdx.web.routers.quotes import _resolve_stock_board_info
-        b_info = _resolve_stock_board_info(clean_code)
+        b_info = _resolve_stock_board_info(clean_code, clean_code)
         board_name = b_info.get("board_name") or "--"
         board_code = b_info.get("board_code") or ""
     except Exception:
@@ -1278,14 +1337,18 @@ def analyze_multi_period_resonance(
         cutoff_dt = None
     now_ts = time.time()
 
-    # 历史回溯极速缓存：相同标的、周期组合、截断点 100% 内存瞬时返回，彻底避免重复向行情服务器与缠论管道计算
-    if is_backtracking:
-        backtrack_cache_key = (clean_code, tuple(p_list), cutoff_str)
+    _MINUTE_PERIODS = ("5F", "5M", "1F", "1M", "15F", "15M", "30F", "30M", "60F", "60M", "120F", "120M")
+    low_max_cap = 12000 if low_p in _MINUTE_PERIODS else (60 if low_p in ("SEASON", "QUARTER") else (120 if low_p == "MONTH" else (350 if low_p == "WEEK" else 3200)))
+    requested_low_cnt = min(max(int(count or 400), 400), low_max_cap) if low_p not in ("SEASON", "QUARTER", "MONTH", "WEEK") else low_max_cap
+
+    # 历史回溯极速缓存：必须纳入 requested_low_cnt，避免回溯后切换K线根数(如 400->12000)误命中旧根数缓存导致无法刷新
+    backtrack_cache_key = (clean_code, tuple(p_list), cutoff_str, requested_low_cnt)
+    if is_backtracking and not force_refresh:
         with _RESONANCE_CACHE_LOCK:
             if backtrack_cache_key in _RESONANCE_BACKTRACK_ANALYSIS_CACHE:
                 logger.debug(
-                    "回溯直接命中内存分析结果缓存: code=%s periods=%s cutoff=%s",
-                    clean_code, p_list, cutoff_str
+                    "回溯直接命中内存分析结果缓存: code=%s periods=%s cutoff=%s count=%s",
+                    clean_code, p_list, cutoff_str, requested_low_cnt
                 )
                 return _RESONANCE_BACKTRACK_ANALYSIS_CACHE[backtrack_cache_key]
 
@@ -1373,28 +1436,44 @@ def analyze_multi_period_resonance(
         needed_cnt = req_counts[p_name]
         if p_name in ("SEASON", "QUARTER"):
             target_cnt = 60  # 季线最大拉取 60 根
+            max_cap = 60
         elif p_name == "MONTH":
             target_cnt = 120  # 最大安全拉取 120 根
+            max_cap = 120
         elif p_name == "WEEK":
             target_cnt = 350  # 安全拉取 350 根周线（覆盖约 7 年历史波段）
-        elif p_name in ("DAY", "120M", "60M"):
-            target_cnt = 500 if screener_mode else max(needed_cnt, 800)
+            max_cap = 350
+        elif p_name == "DAY":
+            target_cnt = 500 if screener_mode else min(max(needed_cnt, 800), 3200)
+            max_cap = 3200
         elif p_name in ("5F", "5M", "1F", "1M"):
             # 5F / 1F 分钟线动态适配：由前端请求深度或缩放自适应驱动，默认 800 根极速秒出，缩放时按需放大，最大支持 12000 根
             target_cnt = min(max(needed_cnt, 800), 12000)
+            max_cap = 12000
         elif p_name in ("30F", "30M", "15F", "15M", "60F", "60M", "120F", "120M"):
             target_cnt = min(max(needed_cnt, 800), 12000)
+            max_cap = 12000
         else:
             target_cnt = max(needed_cnt, 800)
+            max_cap = max(target_cnt, 3200)
 
-        # 1. 检查内存缓存（严格校验条数是否满足 target_cnt）
+        # 回溯模式下需按 cutoff_dt 距今天数自动增补向前拉取的根数，避免截断日期落在新近 800 根之外
+        fetch_cnt = (
+            _calc_backtrack_fetch_count(p_name, target_cnt, cutoff_dt, max_cap)
+            if is_backtracking
+            else target_cnt
+        )
+
+        # 1. 检查内存缓存（严格校验条数是否满足 fetch_cnt；回溯模式下保留完整缓存供 cutoff_dt 精确截断）
         if not effective_force_refresh:
             with _RESONANCE_CACHE_LOCK:
                 if (clean_code, p_name) in _RESONANCE_RAW_KLINE_CACHE:
                     c_time, c_df = _RESONANCE_RAW_KLINE_CACHE[(clean_code, p_name)]
                     if c_df is not None and not c_df.empty:
                         is_full = bool(getattr(c_df, "attrs", {}).get("full_history", False))
-                        if (len(c_df) >= target_cnt or is_full) and (is_backtracking or (now_ts - c_time < REALTIME_CACHE_TTL)):
+                        if (len(c_df) >= fetch_cnt or is_full) and (is_backtracking or (now_ts - c_time < REALTIME_CACHE_TTL)):
+                            if is_backtracking:
+                                return p_name, c_df.copy()
                             ret_df = c_df.iloc[-target_cnt:].copy().reset_index(drop=True) if len(c_df) > target_cnt else c_df
                             return p_name, ret_df
 
@@ -1402,14 +1481,18 @@ def analyze_multi_period_resonance(
         disk_cache = get_global_kline_disk_cache()
         cached_df = disk_cache.read_cached(clean_code, p_name)
         is_full_history = bool(getattr(cached_df, "attrs", {}).get("full_history", False))
-        is_satisfied = (len(cached_df) >= target_cnt) or is_full_history if cached_df is not None else False
+        is_satisfied = (len(cached_df) >= fetch_cnt) or is_full_history if cached_df is not None else False
 
         if cached_df is not None and not cached_df.empty and is_satisfied and not effective_force_refresh:
-            # 严格检查磁盘缓存是否已到达最新理论收盘状态
+            # 严格检查磁盘缓存是否已到达最新理论收盘状态（回溯模式若已有足够历史亦可直接复用）
             if disk_cache.is_up_to_date(cached_df, p_name):
-                ret_df = cached_df.iloc[-target_cnt:].copy().reset_index(drop=True) if len(cached_df) > target_cnt else cached_df
                 with _RESONANCE_CACHE_LOCK:
-                    _RESONANCE_RAW_KLINE_CACHE[(clean_code, p_name)] = (now_ts, ret_df)
+                    prev_entry = _RESONANCE_RAW_KLINE_CACHE.get((clean_code, p_name))
+                    if not prev_entry or len(cached_df) >= len(prev_entry[1]):
+                        _RESONANCE_RAW_KLINE_CACHE[(clean_code, p_name)] = (now_ts, cached_df)
+                if is_backtracking:
+                    return p_name, cached_df.copy()
+                ret_df = cached_df.iloc[-target_cnt:].copy().reset_index(drop=True) if len(cached_df) > target_cnt else cached_df
                 return p_name, ret_df
 
             try:
@@ -1441,7 +1524,7 @@ def analyze_multi_period_resonance(
                     delta_cnt = lag_days + 10
 
                 delta_cnt = max(delta_cnt, 80)
-                delta_cnt = min(delta_cnt, target_cnt)
+                delta_cnt = min(delta_cnt, fetch_cnt)
 
                 delta_df = fetch_security_kline(
                     clean_code,
@@ -1451,14 +1534,22 @@ def analyze_multi_period_resonance(
                 )
                 if delta_df is not None and not delta_df.empty:
                     merged = disk_cache.merge_and_update(clean_code, p_name, cached_df, delta_df)
-                    ret_df = merged.iloc[-target_cnt:].copy().reset_index(drop=True) if len(merged) > target_cnt else merged
                     with _RESONANCE_CACHE_LOCK:
-                        _RESONANCE_RAW_KLINE_CACHE[(clean_code, p_name)] = (now_ts, ret_df)
+                        prev_entry = _RESONANCE_RAW_KLINE_CACHE.get((clean_code, p_name))
+                        if not prev_entry or len(merged) >= len(prev_entry[1]):
+                            _RESONANCE_RAW_KLINE_CACHE[(clean_code, p_name)] = (now_ts, merged)
+                    if is_backtracking:
+                        return p_name, merged.copy()
+                    ret_df = merged.iloc[-target_cnt:].copy().reset_index(drop=True) if len(merged) > target_cnt else merged
                     return p_name, ret_df
+                if is_backtracking:
+                    return p_name, cached_df.copy()
                 ret_df = cached_df.iloc[-target_cnt:].copy().reset_index(drop=True) if len(cached_df) > target_cnt else cached_df
                 return p_name, ret_df
             except Exception as e:
                 logger.debug("增量同步更新异常 %s %s: %s", clean_code, p_name, e)
+                if is_backtracking:
+                    return p_name, cached_df.copy()
                 ret_df = cached_df.iloc[-target_cnt:].copy().reset_index(drop=True) if len(cached_df) > target_cnt else cached_df
                 return p_name, ret_df
 
@@ -1466,18 +1557,20 @@ def analyze_multi_period_resonance(
         df_fetched = fetch_security_kline(
             clean_code,
             category=spec_item["market_cat"],
-            count=target_cnt,
+            count=fetch_cnt,
             force_refresh=effective_force_refresh,
         )
         if df_fetched is None or df_fetched.empty:
             df_fetched = pd.DataFrame(columns=["datetime", "open", "high", "low", "close", "volume", "amount"])
         else:
             # 新股容错：若返回条数未达到请求目标（如新股只有数百根），标记为已拉满全量历史，后续免除重复全量网络请求
-            if len(df_fetched) < target_cnt and target_cnt >= 1000:
+            if len(df_fetched) < fetch_cnt and fetch_cnt >= 1000:
                 df_fetched.attrs["full_history"] = True
             disk_cache.write_cached(clean_code, p_name, df_fetched)
             with _RESONANCE_CACHE_LOCK:
-                _RESONANCE_RAW_KLINE_CACHE[(clean_code, p_name)] = (now_ts, df_fetched)
+                prev_entry = _RESONANCE_RAW_KLINE_CACHE.get((clean_code, p_name))
+                if not prev_entry or len(df_fetched) >= len(prev_entry[1]) or effective_force_refresh:
+                    _RESONANCE_RAW_KLINE_CACHE[(clean_code, p_name)] = (now_ts, df_fetched)
 
         return p_name, df_fetched
 
@@ -1533,6 +1626,7 @@ def analyze_multi_period_resonance(
                     return cached_res
 
     # 如果指定了 cutoff_date，进行历史无未来切除回溯
+    has_precomputed = bool(precomputed_results and all(p in precomputed_results for p in p_list))
     dfs: dict[str, pd.DataFrame] = {}
     if is_backtracking and cutoff_dt is not None and not base_full_df.empty:
         for p in p_list:
@@ -1545,6 +1639,9 @@ def analyze_multi_period_resonance(
                 # 至少保留 15 根 K 线供缠论计算，避免历史过早导致全空
                 if len(sub_df) < 15:
                     sub_df = df_cur.iloc[:min(len(df_cur), 30)].copy().reset_index(drop=True)
+                # 非预计算单窗请求：按用户选定的 K 线根数裁剪基准周期，使切换 400/800/1600/3200/4800/9600/12000 精确生效
+                if not has_precomputed and p == low_p and len(sub_df) > requested_low_cnt:
+                    sub_df = sub_df.iloc[-requested_low_cnt:].copy().reset_index(drop=True)
                 dfs[p] = sub_df
             else:
                 dfs[p] = df_cur.copy()
@@ -2832,7 +2929,7 @@ def analyze_multi_period_resonance(
             if len(_RESONANCE_BACKTRACK_ANALYSIS_CACHE) > 500:
                 for k in list(_RESONANCE_BACKTRACK_ANALYSIS_CACHE.keys())[:200]:
                     _RESONANCE_BACKTRACK_ANALYSIS_CACHE.pop(k, None)
-            _RESONANCE_BACKTRACK_ANALYSIS_CACHE[(clean_code, tuple(p_list), cutoff_str)] = result_data
+            _RESONANCE_BACKTRACK_ANALYSIS_CACHE[backtrack_cache_key] = result_data
     else:
         with _RESONANCE_CACHE_LOCK:
             if len(_RESONANCE_REALTIME_ANALYSIS_CACHE) > 500:
@@ -2863,7 +2960,7 @@ def analyze_quad_resonance(
 
     将原先4个独立HTTP请求、重复拉取与排队争用优化为单次全并行流水线，大幅提升四分屏看盘出图速度。
     """
-    clean_code = str(code).strip().upper().replace("SZ", "").replace("SH", "").replace("BJ", "") or "000001"
+    clean_code = _normalize_chanlun_symbol(code)
     clean_cutoff = str(cutoff_date).strip() if cutoff_date and str(cutoff_date).strip() else None
 
     # 高速内存缓存检查：历史回溯或同参数重复请求 0ms 瞬间直出
@@ -2889,20 +2986,76 @@ def analyze_quad_resonance(
             if p not in unique_periods:
                 unique_periods.append(p)
 
+    # 提前解析 cutoff_dt，便于在并行拉取周期K线时自动补足历史深度，防止回溯至较早日期时分钟线落空
+    quad_cutoff_dt: Any = None
+    if clean_cutoff:
+        try:
+            parsed_dt = pd.to_datetime(clean_cutoff)
+            if len(clean_cutoff) <= 10 or (" " not in clean_cutoff and "T" not in clean_cutoff):
+                quad_cutoff_dt = parsed_dt.replace(hour=23, minute=59, second=59)
+            else:
+                quad_cutoff_dt = parsed_dt
+        except Exception:
+            quad_cutoff_dt = None
+
     # 2. 并行预获取全部唯一周期的 K 线（单次网络 IO，写入统一缓存）
+    _QUAD_MIN_PERIODS = ("5F", "5M", "1F", "1M", "15F", "15M", "30F", "30M", "60F", "60M", "120F", "120M")
+
     def _fetch_p(p_name: str) -> tuple[str, pd.DataFrame]:
         spec = PERIOD_SPECS[p_name]
-        cnt = 60 if p_name in ("SEASON", "QUARTER") else (120 if p_name == "MONTH" else (350 if p_name == "WEEK" else max(count, 800)))
+        if p_name in ("SEASON", "QUARTER"):
+            base_cnt, max_cap = 60, 60
+        elif p_name == "MONTH":
+            base_cnt, max_cap = 120, 120
+        elif p_name == "WEEK":
+            base_cnt, max_cap = 350, 350
+        elif p_name in _QUAD_MIN_PERIODS:
+            base_cnt, max_cap = min(max(count, 800), 12000), 12000
+        else:
+            base_cnt, max_cap = min(max(count, 800), 3200), 3200
+
+        fetch_cnt = (
+            _calc_backtrack_fetch_count(p_name, base_cnt, quad_cutoff_dt, max_cap)
+            if quad_cutoff_dt is not None
+            else base_cnt
+        )
+
         if not force_refresh:
             with _RESONANCE_CACHE_LOCK:
                 if (clean_code, p_name) in _RESONANCE_RAW_KLINE_CACHE:
                     c_time, c_df = _RESONANCE_RAW_KLINE_CACHE[(clean_code, p_name)]
-                    if (time.time() - c_time < 300.0) and len(c_df) >= cnt:
-                        return p_name, c_df.copy()
-        df = fetch_security_kline(clean_code, category=spec["market_cat"], count=cnt, force_refresh=force_refresh)
+                    if c_df is not None and not c_df.empty:
+                        is_full = bool(getattr(c_df, "attrs", {}).get("full_history", False))
+                        if (quad_cutoff_dt is not None or (time.time() - c_time < 300.0)) and (len(c_df) >= fetch_cnt or is_full):
+                            if quad_cutoff_dt is not None:
+                                return p_name, c_df.copy()
+                            return p_name, (c_df.iloc[-base_cnt:].copy().reset_index(drop=True) if len(c_df) > base_cnt else c_df.copy())
+
+            disk_cache = get_global_kline_disk_cache()
+            cached_df = disk_cache.read_cached(clean_code, p_name)
+            if cached_df is not None and not cached_df.empty:
+                is_full_disk = bool(getattr(cached_df, "attrs", {}).get("full_history", False))
+                if (len(cached_df) >= fetch_cnt or is_full_disk) and disk_cache.is_up_to_date(cached_df, p_name):
+                    with _RESONANCE_CACHE_LOCK:
+                        prev_entry = _RESONANCE_RAW_KLINE_CACHE.get((clean_code, p_name))
+                        if not prev_entry or len(cached_df) >= len(prev_entry[1]):
+                            _RESONANCE_RAW_KLINE_CACHE[(clean_code, p_name)] = (time.time(), cached_df)
+                    if quad_cutoff_dt is not None:
+                        return p_name, cached_df.copy()
+                    return p_name, (cached_df.iloc[-base_cnt:].copy().reset_index(drop=True) if len(cached_df) > base_cnt else cached_df.copy())
+
+        df = fetch_security_kline(clean_code, category=spec["market_cat"], count=fetch_cnt, force_refresh=force_refresh)
         if df is not None and not df.empty:
+            if len(df) < fetch_cnt and fetch_cnt >= 1000:
+                df.attrs["full_history"] = True
+            try:
+                get_global_kline_disk_cache().write_cached(clean_code, p_name, df)
+            except Exception:
+                pass
             with _RESONANCE_CACHE_LOCK:
-                _RESONANCE_RAW_KLINE_CACHE[(clean_code, p_name)] = (time.time(), df)
+                prev_entry = _RESONANCE_RAW_KLINE_CACHE.get((clean_code, p_name))
+                if not prev_entry or len(df) >= len(prev_entry[1]) or force_refresh:
+                    _RESONANCE_RAW_KLINE_CACHE[(clean_code, p_name)] = (time.time(), df)
         else:
             df = pd.DataFrame(columns=["datetime", "open", "high", "low", "close", "volume", "amount"])
         return p_name, df
@@ -2914,22 +3067,17 @@ def analyze_quad_resonance(
 
     # 保持全量母序列完整无损，供前端时间轴与逐周期回溯使用
     cutoff_dfs: dict[str, pd.DataFrame] = {}
-    if cutoff_date and str(cutoff_date).strip():
+    if quad_cutoff_dt is not None:
         try:
-            cutoff_str = str(cutoff_date).strip()
-            parsed_dt = pd.to_datetime(cutoff_str)
-            # 若只提供了日期部分 (例如 '2026-11-19' 或长度 <= 10)，需将截断时点扩展至当天 23:59:59，
-            # 避免分钟级子周期 (30F, 5F, 1F 等) 因 00:00:00 早于 09:30 开盘时间而被全部错误过滤。
-            if len(cutoff_str) <= 10 or (" " not in cutoff_str and "T" not in cutoff_str):
-                cutoff_dt = parsed_dt.replace(hour=23, minute=59, second=59)
-            else:
-                cutoff_dt = parsed_dt
             for p_name, df_cur in raw_dfs.items():
                 if not df_cur.empty and "datetime" in df_cur.columns:
                     dts = pd.to_datetime(df_cur["datetime"].astype(str))
-                    sub_df = df_cur[dts <= cutoff_dt].copy().reset_index(drop=True)
+                    sub_df = df_cur[dts <= quad_cutoff_dt].copy().reset_index(drop=True)
                     if len(sub_df) < 15:
                         sub_df = df_cur.iloc[:min(len(df_cur), 30)].copy().reset_index(drop=True)
+                    p_keep = 60 if p_name in ("SEASON", "QUARTER") else (120 if p_name == "MONTH" else (350 if p_name == "WEEK" else min(max(count, 800), 12000 if p_name in _QUAD_MIN_PERIODS else 3200)))
+                    if len(sub_df) > p_keep:
+                        sub_df = sub_df.iloc[-p_keep:].copy().reset_index(drop=True)
                     cutoff_dfs[p_name] = sub_df
                 else:
                     cutoff_dfs[p_name] = df_cur.copy()
@@ -2977,7 +3125,7 @@ def analyze_quad_resonance(
     board_code = ""
     try:
         from easy_tdx.web.routers.quotes import _resolve_stock_board_info
-        b_info = _resolve_stock_board_info(clean_code)
+        b_info = _resolve_stock_board_info(clean_code, clean_code)
         board_name = b_info.get("board_name") or "--"
         board_code = b_info.get("board_code") or ""
     except Exception:

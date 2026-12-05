@@ -8128,11 +8128,15 @@
 
         function syncChanlunTargetUI(code, name) {
             if (!code) return;
-            const cleanCode = String(code).trim().replace(/[^0-9]/g, '');
+            const cleanCode = (typeof normalizeStockCode === 'function') ? normalizeStockCode(code) : String(code).trim().toUpperCase();
             if (!cleanCode) return;
-            const isSectorIndex = cleanCode.startsWith('88');
-            const isBJ = cleanCode.startsWith('8') || cleanCode.startsWith('4') || cleanCode.startsWith('9');
-            const fullSym = isSectorIndex ? `${cleanCode}.HY` : `${cleanCode}.${cleanCode.startsWith('6') ? 'SH' : isBJ ? 'BJ' : 'SZ'}`;
+            const isShIndex = cleanCode.endsWith('.SH');
+            const digits = cleanCode.replace(/[^0-9]/g, '');
+            const isSectorIndex = digits.startsWith('88');
+            const isBJ = !isShIndex && (digits.startsWith('8') || digits.startsWith('4') || digits.startsWith('9'));
+            const fullSym = isShIndex
+                ? cleanCode
+                : (isSectorIndex ? `${digits}.HY` : `${digits}.${digits.startsWith('6') || digits.startsWith('5') || digits.startsWith('99') ? 'SH' : isBJ ? 'BJ' : 'SZ'}`);
             const sName = name || cleanCode;
             
             const fullSymEl = document.getElementById('cl-full-symbol');
@@ -8157,8 +8161,9 @@
             const badgeEl = document.getElementById('cl-board-badge');
             if (badgeEl) {
                 if (isSectorIndex) badgeEl.innerText = '板';
-                else if (cleanCode.startsWith('688')) badgeEl.innerText = '科';
-                else if (cleanCode.startsWith('30')) badgeEl.innerText = '创';
+                else if (cleanCode === '000688.SH' || digits.startsWith('688')) badgeEl.innerText = '科';
+                else if (isShIndex || digits === '999999' || digits === '399001') badgeEl.innerText = '指';
+                else if (digits.startsWith('30') || digits === '399006') badgeEl.innerText = '创';
                 else if (isBJ) badgeEl.innerText = '北';
                 else badgeEl.innerText = '主';
             }
@@ -8196,7 +8201,7 @@
                 const sym = params.get('symbol') || params.get('code');
                 const symName = params.get('name');
                 if (sym) {
-                    const cleanCode = sym.trim().replace(/[^0-9]/g, '');
+                    const cleanCode = (typeof normalizeStockCode === 'function') ? normalizeStockCode(sym) : sym.trim().toUpperCase();
                     if (cleanCode) {
                         window._clCurrentCode = cleanCode;
                         window._clCurrentCodeChangedByUser = true;
@@ -8254,7 +8259,7 @@
                     const params = new URLSearchParams(queryStr || window.location.search || '');
                     const sym = params.get('symbol') || params.get('code');
                     if (sym) {
-                        const cleanCode = sym.trim().replace(/[^0-9]/g, '');
+                        const cleanCode = (typeof normalizeStockCode === 'function') ? normalizeStockCode(sym) : sym.trim().replace(/[^0-9a-zA-Z.]/g, '');
                         if (cleanCode) {
                             if (typeof selectChanlunStock === 'function') {
                                 selectChanlunStock(cleanCode);
@@ -8272,7 +8277,7 @@
         // 点击股票代码/K线链接在新的浏览器标签中打开缠论视图并定位到该股缠论K线（支持来源标的池导航）
         function openChanlunKline(code, name, event, periods = '', navList = null, sourceStrategy = '') {
             if (!code) return;
-            const cleanCode = code.toString().trim().replace(/[^0-9]/g, '');
+            const cleanCode = (typeof normalizeStockCode === 'function') ? normalizeStockCode(code) : code.toString().trim().replace(/[^0-9a-zA-Z.]/g, '');
             if (!cleanCode) return;
             const pParam = periods ? `&periods=${encodeURIComponent(periods)}` : '';
             const nParam = name ? `&name=${encodeURIComponent(name)}` : '';
@@ -8984,12 +8989,20 @@
         function getXueqiuUrl(rawCode) {
             if (!rawCode) return '#';
             let c = String(rawCode).trim().toUpperCase();
-            c = c.replace(/\.(SH|SZ|BJ|SS)$/, '');
-            if (/^(SH|SZ|BJ)\d{6}$/.test(c)) {
-                return `https://xueqiu.com/S/${c}`;
+            // 优先保留显式交易所后缀或前缀（例如 000688.SH -> SH000688 科创50，避免被误判为 SZ000688 国城矿业）
+            const mSuffix = c.match(/^(\d{6})\.(SH|SZ|BJ|SS)$/);
+            if (mSuffix) {
+                const pfx = mSuffix[2] === 'SS' ? 'SH' : mSuffix[2];
+                return `https://xueqiu.com/S/${pfx}${mSuffix[1]}`;
+            }
+            const mPrefix = c.match(/^(SH|SZ|BJ)(\d{6})$/);
+            if (mPrefix) {
+                return `https://xueqiu.com/S/${mPrefix[1]}${mPrefix[2]}`;
             }
             const m = c.match(/\d{6}/);
             const code = m ? m[0] : c;
+            if (code === '999688') return 'https://xueqiu.com/S/SH000688';
+            if (code === '999999') return 'https://xueqiu.com/S/SH000001';
 
             let prefix = 'SH';
             if (code.startsWith('6')) {
@@ -9039,10 +9052,16 @@
 
         function normalizeStockCode(code) {
             if (!code) return '';
-            const s = String(code).trim();
+            const s = String(code).trim().toUpperCase();
+            const isSh = s.startsWith('SH') || s.endsWith('.SH') || s.endsWith('SH');
             const m = s.match(/\d{6}/);
-            if (m) return m[0];
-            return s.replace(/[^0-9a-zA-Z]/g, '').toUpperCase();
+            if (m) {
+                const digits = m[0];
+                if (digits === '999688') return '000688.SH';
+                if (isSh && digits.startsWith('00')) return `${digits}.SH`;
+                return digits;
+            }
+            return s.replace(/[^0-9A-Z.]/g, '');
         }
 
         function findStockIndexInList(list, sym, name) {
@@ -9291,7 +9310,7 @@
             if (!Array.isArray(matches) || matches.length === 0) return;
             try {
                 const navList = matches.map(m => ({
-                    code: String(m.code || m.symbol || m.stock_code || m).trim().replace(/[^0-9]/g, ''),
+                    code: normalizeStockCode(m.code || m.symbol || m.stock_code || m),
                     name: String(m.name || m.stock_name || m.code || m.symbol || m.stock_code || m).trim(),
                     period: m.period || '',
                     chan_periods: m.chan_periods || null
@@ -9314,7 +9333,7 @@
                     const wlRows = JSON.parse(wlRowsRaw);
                     if (Array.isArray(wlRows) && wlRows.length > 0) {
                         return wlRows.map(r => ({
-                            code: String(r.code || r.stock_code || r.symbol || r).trim().replace(/[^0-9]/g, ''),
+                            code: normalizeStockCode(r.code || r.stock_code || r.symbol || r),
                             name: String(r.name || r.stock_name || r.code || r.stock_code || r).trim()
                         })).filter(x => !!x.code);
                     }
@@ -9322,7 +9341,7 @@
             } catch (_) {}
             if (Array.isArray(window._cachedWatchlistRows) && window._cachedWatchlistRows.length > 0) {
                 return window._cachedWatchlistRows.map(r => ({
-                    code: String(r.stock_code || r.code || r.symbol || r).trim().replace(/[^0-9]/g, ''),
+                    code: normalizeStockCode(r.stock_code || r.code || r.symbol || r),
                     name: String(r.stock_name || r.name || r.stock_code || r.code || r).trim()
                 })).filter(x => !!x.code);
             }
@@ -9332,7 +9351,7 @@
                     const wlSyms = JSON.parse(wlRaw);
                     if (Array.isArray(wlSyms) && wlSyms.length > 0) {
                         return wlSyms.map(s => {
-                            const c = String(s.code || s.symbol || s.stock_code || s).trim().replace(/[^0-9]/g, '');
+                            const c = normalizeStockCode(s.code || s.symbol || s.stock_code || s);
                             const n = String(s.name || s.stock_name || c).trim();
                             return { code: c, name: n };
                         }).filter(x => !!x.code);
@@ -9526,7 +9545,7 @@
             if (index === -1) targetIdx = 0;
             if (targetIdx < 0) return;
             const target = list[targetIdx];
-            const code = String(target.code || target.symbol || target.stock_code || '').trim().replace(/[^0-9]/g, '');
+            const code = normalizeStockCode(target.code || target.symbol || target.stock_code || '');
             if (!code) return;
             const name = String(target.name || target.stock_name || code).trim();
             if (name) window._clCurrentName = name;
@@ -9556,7 +9575,7 @@
             if (index === -1) targetIdx = 0;
             if (targetIdx >= list.length) return;
             const target = list[targetIdx];
-            const code = String(target.code || target.symbol || target.stock_code || '').trim().replace(/[^0-9]/g, '');
+            const code = normalizeStockCode(target.code || target.symbol || target.stock_code || '');
             if (!code) return;
             const name = String(target.name || target.stock_name || code).trim();
             if (name) window._clCurrentName = name;
@@ -9697,7 +9716,7 @@
             }
             document.getElementById('kp-full-symbol').innerText = currentKpSymbol;
             document.getElementById('kp-full-symbol-inline').innerText = currentKpSymbol;
-            const cleanCode = String(currentKpSymbol || '').replace(/[^0-9]/g, '');
+            const cleanCode = normalizeStockCode(currentKpSymbol || '');
             const clLink = document.getElementById('kp-chanlun-link');
             if (clLink) {
                 const nParam = currentKpStockName ? `&name=${encodeURIComponent(currentKpStockName)}` : '';
@@ -11773,7 +11792,7 @@
             // Update Watchlist label
             const wlLabel = document.getElementById('kp-context-watchlist-label');
             if (wlLabel) {
-                const code = String(currentKpSymbol || '').replace(/[^0-9a-zA-Z]/g, '');
+                const code = normalizeStockCode(currentKpSymbol || '');
                 const inWatch = getWatchlistSymbols().includes(code);
                 wlLabel.innerText = inWatch ? '移出自选监控' : '加入自选监控';
             }
@@ -12281,8 +12300,7 @@
         }
 
         function openKpChanlunKline(event) {
-            const raw = String(currentKpSymbol || '').trim();
-            const cleanCode = raw.replace(/[^0-9]/g, '');
+            const cleanCode = normalizeStockCode(currentKpSymbol || '');
             if (!cleanCode) return;
             const rawName = String(currentKpStockName || '').trim();
             const nParam = rawName ? `&name=${encodeURIComponent(rawName)}` : '';
@@ -17637,8 +17655,8 @@
             let codeToAdd = rawVal;
             let nameToAdd = explicitName || '';
 
-            // If not a 6-digit code, try searching for the stock
-            if (!/^\d{6}$/.test(rawVal)) {
+            // If not a 6-digit code or canonical SH index code (e.g. 000688.SH), try searching for the stock
+            if (!/^\d{6}(\.(SH|SZ|BJ))?$/i.test(rawVal)) {
                 try {
                     const resp = await fetch(`/api/stocks/search?q=${encodeURIComponent(rawVal)}`);
                     if (resp.ok) {
@@ -17655,6 +17673,8 @@
                 } catch (e) {
                     console.error('Search stock error:', e);
                 }
+            } else {
+                codeToAdd = normalizeStockCode(rawVal);
             }
 
             const symbols = getWatchlistSymbols();
@@ -17710,7 +17730,7 @@
             const text = document.getElementById('kp-watchlist-text');
             if (!btn) return;
 
-            const code = String(currentKpSymbol || '').replace(/[^0-9a-zA-Z]/g, '');
+            const code = normalizeStockCode(currentKpSymbol || '');
             const symbols = getWatchlistSymbols();
             const inWatchlist = symbols.includes(code);
 
@@ -17734,7 +17754,7 @@
         }
 
         function toggleKpWatchlist() {
-            const code = String(currentKpSymbol || '').replace(/[^0-9a-zA-Z]/g, '');
+            const code = normalizeStockCode(currentKpSymbol || '');
             if (!code) return;
             const symbols = getWatchlistSymbols();
             const inWatchlist = symbols.includes(code);
@@ -18025,7 +18045,7 @@
                         bBadge = `<span class="px-2 py-0.5 rounded-full text-[10px] bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 border border-slate-200 dark:border-slate-700">${bScore}分 观望</span>`;
                     }
                     if (q.star_buy) bBadge += `<span class="ml-1 text-rose-500 font-bold" title="红星共振">★</span>`;
-                    const cleanCode = (code || '').toString().trim().replace(/[^0-9]/g, '');
+                    const cleanCode = normalizeStockCode(code || '');
                     const cleanName = (name || cleanCode).toString().replace(/'/g, "\\'").replace(/"/g, '&quot;');
                     const buyLinkHtml = cleanCode
                         ? `<a href="/#chanlun?code=${cleanCode}&from=watchlist" target="_blank" rel="noopener noreferrer" onclick="openChanlunKline('${cleanCode}', '${cleanName}', event, '', window._cachedWatchlistRows, '自选监控实时行情池')" class="inline-block cursor-pointer hover:opacity-80 transition transform hover:scale-105 no-underline" title="在新标签中打开【${cleanName}】(${cleanCode}) 缠论K线">${bBadge}</a>`
@@ -18829,7 +18849,7 @@
                         bBadge = `<span class="px-2 py-0.5 rounded-full text-[10px] bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 border border-slate-200 dark:border-slate-700">${bScore}分 观望</span>`;
                     }
                     if (q.star_buy) bBadge += `<span class="ml-1 text-rose-500 font-bold" title="红星共振">★</span>`;
-                    const cleanCode = (code || '').toString().trim().replace(/[^0-9]/g, '');
+                    const cleanCode = normalizeStockCode(code || '');
                     const cleanName = (name || cleanCode).toString().replace(/'/g, "\\'").replace(/"/g, '&quot;');
                     const buyLinkHtml = cleanCode
                         ? `<a href="/#chanlun?code=${cleanCode}" target="_blank" rel="noopener noreferrer" onclick="openChanlunKline('${cleanCode}', '${cleanName}', event, '', _rangeStatFilteredRows)" class="inline-block cursor-pointer hover:opacity-80 transition transform hover:scale-105 no-underline" title="在新标签中打开【${cleanName}】(${cleanCode}) 缠论K线">${bBadge}</a>`
@@ -25250,7 +25270,7 @@
 // ==================== 缠论多周期立体趋势诊断 ====================
         window.jumpToChanlunWithCode = function(code, name) {
             if (typeof closeTsFinaModal === 'function') closeTsFinaModal();
-            const cleanCode = String(code).trim().replace(/[^0-9]/g, '');
+            const cleanCode = normalizeStockCode(code);
             window.location.hash = `#chanlun?code=${cleanCode}`;
             if (typeof switchTab === 'function') switchTab('chanlun');
             if (typeof selectChanlunStock === 'function') {
@@ -25261,7 +25281,7 @@
         window.loadTsChanlunDiagnosis = function(code, name) {
             const pane = document.getElementById('ts-modal-pane-chanlun');
             if (!pane) return;
-            const cleanCode = String(code).trim().replace(/[^0-9]/g, '');
+            const cleanCode = normalizeStockCode(code);
             const sName = name || cleanCode;
             pane.innerHTML = `
                 <div class="py-16 text-center text-indigo-600 dark:text-cyan-400">
@@ -28366,8 +28386,11 @@ window.renderTsChanlunDiagnosis = function(pane, cleanCode, sName, data) {
         // ==============================================================================
         function getChanlunUrlCode() {
             const raw = (window.location.hash || '') + '&' + (window.location.search || '');
-            const m = raw.match(/[?&#](?:code|symbol)=([0-9a-zA-Z]+)/i);
-            return m && m[1] ? m[1].trim().replace(/[^0-9a-zA-Z]/g, '') : null;
+            const m = raw.match(/[?&#](?:code|symbol)=([0-9a-zA-Z.]+)/i);
+            if (!m || !m[1]) return null;
+            return (typeof normalizeStockCode === 'function')
+                ? normalizeStockCode(m[1])
+                : m[1].trim().replace(/[^0-9a-zA-Z.]/g, '').toUpperCase();
         }
         function getChanlunUrlName() {
             const raw = (window.location.hash || '') + '&' + (window.location.search || '');
@@ -28886,8 +28909,9 @@ window.renderTsChanlunDiagnosis = function(pane, cleanCode, sName, data) {
         const _clRealtimeCache = new Map();
         const _clRealtimeCacheTTL = 25000; // 25秒客户端高速内存缓存
 
-        function getClBacktrackKey(code, periods, cutoff) {
-            return `${code}_${periods}_${cutoff || 'LATEST'}`;
+        function getClBacktrackKey(code, periods, cutoff, count = null) {
+            const cntPart = count ? `_${count}` : '';
+            return `${code}_${periods}_${cutoff || 'LATEST'}${cntPart}`;
         }
 
         function clearClBacktrackCache() {
@@ -28945,10 +28969,10 @@ window.renderTsChanlunDiagnosis = function(pane, cleanCode, sName, data) {
             _clLoadingTargetDate = _clBacktrackDate;
             const reqCode = _clCurrentCode;
             const reqDate = _clBacktrackDate;
-            const cacheKeyLeft = getClBacktrackKey(_clCurrentCode, _clLeftPeriods, _clBacktrackDate);
-            const cacheKeyW2 = getClBacktrackKey(_clCurrentCode, _clW2Periods, _clBacktrackDate);
-            const cacheKeyRight = getClBacktrackKey(_clCurrentCode, _clRightPeriods, _clBacktrackDate);
-            const cacheKeyW4 = getClBacktrackKey(_clCurrentCode, _clW4Periods, _clBacktrackDate);
+            const cacheKeyLeft = getClBacktrackKey(_clCurrentCode, _clLeftPeriods, _clBacktrackDate, _clWindowCustomCounts['left'] || 400);
+            const cacheKeyW2 = getClBacktrackKey(_clCurrentCode, _clW2Periods, _clBacktrackDate, _clWindowCustomCounts['w2'] || 400);
+            const cacheKeyRight = getClBacktrackKey(_clCurrentCode, _clRightPeriods, _clBacktrackDate, _clWindowCustomCounts['right'] || 400);
+            const cacheKeyW4 = getClBacktrackKey(_clCurrentCode, _clW4Periods, _clBacktrackDate, _clWindowCustomCounts['w4'] || 400);
 
             // 0. 实时模式四窗口内存高速缓存（切换已看过的标的0毫秒瞬间成图，无任何白屏与网络等待）
             const quadKey = `${_clCurrentCode}__${_clLeftPeriods}__${_clW2Periods}__${_clRightPeriods}__${_clW4Periods}__${_clWindowCustomCounts['left'] || 400}_${_clWindowCustomCounts['w2'] || 400}_${_clWindowCustomCounts['right'] || 400}_${_clWindowCustomCounts['w4'] || 400}`;
@@ -28966,7 +28990,7 @@ window.renderTsChanlunDiagnosis = function(pane, cleanCode, sName, data) {
                                ((_clWindowMode === 'dual' || _clWindowMode === 'dual_h') ? ['left', 'right'] : ['left']);
             const allInCache = activeWins.every(w => {
                 const p = (w === 'left') ? _clLeftPeriods : (w === 'w2') ? _clW2Periods : (w === 'right') ? _clRightPeriods : _clW4Periods;
-                return _clBacktrackCache.has(getClBacktrackKey(_clCurrentCode, p, _clBacktrackDate));
+                return _clBacktrackCache.has(getClBacktrackKey(_clCurrentCode, p, _clBacktrackDate, _clWindowCustomCounts[w] || 400));
             });
 
             if (_clIsBacktracking && _clBacktrackDate && !forceRefresh && allInCache) {
@@ -29086,25 +29110,25 @@ window.renderTsChanlunDiagnosis = function(pane, cleanCode, sName, data) {
                         _clCachedData = data;
                         _clBacktrackCache.set(cacheKeyLeft, data);
                         if (!_clIsBacktracking && data.summary?.latest_date) {
-                            _clBacktrackCache.set(getClBacktrackKey(_clCurrentCode, _clLeftPeriods, data.summary.latest_date), data);
+                            _clBacktrackCache.set(getClBacktrackKey(_clCurrentCode, _clLeftPeriods, data.summary.latest_date, _clWindowCustomCounts['left'] || 400), data);
                         }
                     } else if (key === 'w2') {
                         _clW2CachedData = data;
                         _clBacktrackCache.set(cacheKeyW2, data);
                         if (!_clIsBacktracking && data.summary?.latest_date) {
-                            _clBacktrackCache.set(getClBacktrackKey(_clCurrentCode, _clW2Periods, data.summary.latest_date), data);
+                            _clBacktrackCache.set(getClBacktrackKey(_clCurrentCode, _clW2Periods, data.summary.latest_date, _clWindowCustomCounts['w2'] || 400), data);
                         }
                     } else if (key === 'right') {
                         _clRightCachedData = data;
                         _clBacktrackCache.set(cacheKeyRight, data);
                         if (!_clIsBacktracking && data.summary?.latest_date) {
-                            _clBacktrackCache.set(getClBacktrackKey(_clCurrentCode, _clRightPeriods, data.summary.latest_date), data);
+                            _clBacktrackCache.set(getClBacktrackKey(_clCurrentCode, _clRightPeriods, data.summary.latest_date, _clWindowCustomCounts['right'] || 400), data);
                         }
                     } else if (key === 'w4') {
                         _clW4CachedData = data;
                         _clBacktrackCache.set(cacheKeyW4, data);
                         if (!_clIsBacktracking && data.summary?.latest_date) {
-                            _clBacktrackCache.set(getClBacktrackKey(_clCurrentCode, _clW4Periods, data.summary.latest_date), data);
+                            _clBacktrackCache.set(getClBacktrackKey(_clCurrentCode, _clW4Periods, data.summary.latest_date, _clWindowCustomCounts['w4'] || 400), data);
                         }
                     }
 
@@ -29157,10 +29181,10 @@ window.renderTsChanlunDiagnosis = function(pane, cleanCode, sName, data) {
                         _clRealtimeCache.set(quadKey, { time: Date.now(), wins: wins });
                     } else if (_clBacktrackDate) {
                         // 写入四窗口回溯专属缓存，后续切换该日 0ms 瞬间直出
-                        if (wins.left) _clBacktrackCache.set(getClBacktrackKey(_clCurrentCode, _clLeftPeriods, _clBacktrackDate), wins.left);
-                        if (wins.w2) _clBacktrackCache.set(getClBacktrackKey(_clCurrentCode, _clW2Periods, _clBacktrackDate), wins.w2);
-                        if (wins.right) _clBacktrackCache.set(getClBacktrackKey(_clCurrentCode, _clRightPeriods, _clBacktrackDate), wins.right);
-                        if (wins.w4) _clBacktrackCache.set(getClBacktrackKey(_clCurrentCode, _clW4Periods, _clBacktrackDate), wins.w4);
+                        if (wins.left) _clBacktrackCache.set(getClBacktrackKey(_clCurrentCode, _clLeftPeriods, _clBacktrackDate, _clWindowCustomCounts['left'] || 400), wins.left);
+                        if (wins.w2) _clBacktrackCache.set(getClBacktrackKey(_clCurrentCode, _clW2Periods, _clBacktrackDate, _clWindowCustomCounts['w2'] || 400), wins.w2);
+                        if (wins.right) _clBacktrackCache.set(getClBacktrackKey(_clCurrentCode, _clRightPeriods, _clBacktrackDate, _clWindowCustomCounts['right'] || 400), wins.right);
+                        if (wins.w4) _clBacktrackCache.set(getClBacktrackKey(_clCurrentCode, _clW4Periods, _clBacktrackDate, _clWindowCustomCounts['w4'] || 400), wins.w4);
                     }
                     applyQuadWindowsData(wins);
                     return;
@@ -29850,21 +29874,26 @@ window.renderTsChanlunDiagnosis = function(pane, cleanCode, sName, data) {
             if (!d || !d.summary) return;
             const sum = d.summary;
 
-            // 1. 板块徽标 (主/创/科/北/板块指数)
+            // 1. 板块徽标 (主/创/科/北/指/板块指数)
             const badgeEl = document.getElementById('cl-board-badge');
-            const c = String(d.code || '');
-            const isSectorIndex = c.startsWith('88') || Boolean(d.is_index);
+            const c = String(d.code || '').trim().toUpperCase();
+            const isShIndex = c.endsWith('.SH');
+            const cDigits = c.replace(/[^0-9]/g, '');
+            const isSectorIndex = cDigits.startsWith('88') || Boolean(d.is_index);
             if (badgeEl) {
                 if (isSectorIndex) {
                     badgeEl.innerText = '板块';
                     badgeEl.className = 'px-1.5 py-0.5 rounded text-xs font-bold text-pink-400 bg-pink-400/10 border border-pink-400/30';
-                } else if (c.startsWith('300') || c.startsWith('301')) {
-                    badgeEl.innerText = '创';
-                    badgeEl.className = 'px-1.5 py-0.5 rounded text-xs font-bold text-orange-400 bg-orange-400/10 border border-orange-400/30';
-                } else if (c.startsWith('688')) {
+                } else if (c === '000688.SH' || cDigits.startsWith('688')) {
                     badgeEl.innerText = '科';
                     badgeEl.className = 'px-1.5 py-0.5 rounded text-xs font-bold text-cyan-400 bg-cyan-400/10 border border-cyan-400/30';
-                } else if (c.startsWith('8') || c.startsWith('4')) {
+                } else if (isShIndex || cDigits === '999999' || cDigits === '399001') {
+                    badgeEl.innerText = '指';
+                    badgeEl.className = 'px-1.5 py-0.5 rounded text-xs font-bold text-blue-400 bg-blue-400/10 border border-blue-400/30';
+                } else if (cDigits.startsWith('300') || cDigits.startsWith('301') || cDigits === '399006') {
+                    badgeEl.innerText = '创';
+                    badgeEl.className = 'px-1.5 py-0.5 rounded text-xs font-bold text-orange-400 bg-orange-400/10 border border-orange-400/30';
+                } else if (cDigits.startsWith('8') || cDigits.startsWith('4')) {
                     badgeEl.innerText = '北';
                     badgeEl.className = 'px-1.5 py-0.5 rounded text-xs font-bold text-amber-400 bg-amber-400/10 border border-amber-400/30';
                 } else {
@@ -29874,7 +29903,9 @@ window.renderTsChanlunDiagnosis = function(pane, cleanCode, sName, data) {
             }
 
             // 2. 标的代码与名称 (若为行业指数，增加链接点击打开板块全量成分股)
-            const fullSym = isSectorIndex ? `${c}.HY` : `${c}.${c.startsWith('6') ? 'SH' : 'SZ'}`;
+            const fullSym = isShIndex
+                ? c
+                : (isSectorIndex ? `${cDigits}.HY` : `${cDigits}.${(cDigits.startsWith('6') || cDigits.startsWith('5') || cDigits.startsWith('99')) ? 'SH' : (cDigits.startsWith('8') || cDigits.startsWith('4')) ? 'BJ' : 'SZ'}`);
             const sName = d.name || c;
             const fullSymEl = document.getElementById('cl-full-symbol');
             const nameEl = document.getElementById('cl-stock-name');
@@ -30132,8 +30163,8 @@ window.renderTsChanlunDiagnosis = function(pane, cleanCode, sName, data) {
 
         async function fetchKlineQuoteMetrics(code) {
             try {
-                const cleanCode = String(code || '').replace(/[^0-9]/g, '');
-                const resp = await fetch(`/api/quotes/kline?symbol=${cleanCode || code}&period=DAY&count=2`);
+                const cleanCode = normalizeStockCode(code || '');
+                const resp = await fetch(`/api/quotes/kline?symbol=${encodeURIComponent(cleanCode || code)}&period=DAY&count=2`);
                 if (!resp.ok) return;
                 const json = await resp.json();
                 const q = json.quote || {};
@@ -30363,8 +30394,12 @@ window.renderTsChanlunDiagnosis = function(pane, cleanCode, sName, data) {
                 cutoffText.innerText = `截断: ${curDate} (${_clBacktrackIndex + 1}/${total})`;
             }
 
-            if (cutoffInput && tl.current_date) {
-                cutoffInput.value = tl.current_date.slice(0, 10);
+            if (cutoffInput) {
+                if (_clIsBacktracking && _clBacktrackDate) {
+                    cutoffInput.value = _clBacktrackDate.slice(0, 10);
+                } else if (tl.current_date) {
+                    cutoffInput.value = tl.current_date.slice(0, 10);
+                }
             }
 
             if (latestBtn) {
@@ -33417,6 +33452,7 @@ window.renderTsChanlunDiagnosis = function(pane, cleanCode, sName, data) {
                 renderSingleChanlunChart('right', _clRightCachedData);
             }
             window._clResetZoomToLatest = false;
+            window._clForceAlignLatestBar = false;
         }
 
         function focusChanlunSignal(idx) {
@@ -33447,25 +33483,25 @@ window.renderTsChanlunDiagnosis = function(pane, cleanCode, sName, data) {
 
         async function executeChanlunSearch(codeVal) {
             if (!codeVal) return;
-            const clean = codeVal.trim().replace(/[^0-9]/g, '');
-            if (clean.length === 6) {
-                selectChanlunStock(clean);
+            const trimmed = codeVal.trim();
+            if (/^((SH|SZ|BJ)?\d{6}|\d{6}\.(SH|SZ|BJ))$/i.test(trimmed)) {
+                selectChanlunStock(normalizeStockCode(trimmed));
                 return;
             }
             try {
-                const resp = await fetch(`/api/stocks/search?q=${encodeURIComponent(codeVal.trim())}`);
+                const resp = await fetch(`/api/stocks/search?q=${encodeURIComponent(trimmed)}`);
                 if (resp.ok) {
                     const json = await resp.json();
                     const list = json.data || [];
                     if (list.length > 0) {
-                        selectChanlunStock(list[0].code);
+                        selectChanlunStock(normalizeStockCode(list[0].code), list[0].name || '');
                         return;
                     }
                 }
             } catch (e) {
                 console.error('Execute Chanlun search fallback error:', e);
             }
-            selectChanlunStock(codeVal.trim());
+            selectChanlunStock(normalizeStockCode(trimmed));
         }
 
         function selectChanlunStock(codeVal, nameVal = '') {
@@ -33593,7 +33629,7 @@ window.renderTsChanlunDiagnosis = function(pane, cleanCode, sName, data) {
             const text = document.getElementById('cl-watchlist-text');
             if (!btn) return;
 
-            const code = String(_clCurrentCode || '').replace(/[^0-9a-zA-Z]/g, '');
+            const code = normalizeStockCode(_clCurrentCode || '');
             const symbols = (typeof getWatchlistSymbols === 'function') ? getWatchlistSymbols() : [];
             const inWatchlist = symbols.includes(code);
 
@@ -33617,7 +33653,7 @@ window.renderTsChanlunDiagnosis = function(pane, cleanCode, sName, data) {
         }
 
         function toggleChanlunWatchlist() {
-            const code = String(_clCurrentCode || '').replace(/[^0-9a-zA-Z]/g, '');
+            const code = normalizeStockCode(_clCurrentCode || '');
             if (!code) return;
             const symbols = (typeof getWatchlistSymbols === 'function') ? getWatchlistSymbols() : [];
             const inWatchlist = symbols.includes(code);
@@ -33632,7 +33668,7 @@ window.renderTsChanlunDiagnosis = function(pane, cleanCode, sName, data) {
         }
 
         function openChanlunKlineModal() {
-            const code = String(_clCurrentCode || window._clCurrentCode || '').replace(/[^0-9a-zA-Z]/g, '');
+            const code = normalizeStockCode(_clCurrentCode || window._clCurrentCode || '');
             if (!code) return;
             const sName = window._clCurrentName || document.getElementById('cl-stock-name')?.innerText || code;
             if (typeof openKlineModal === 'function') {
@@ -33642,7 +33678,7 @@ window.renderTsChanlunDiagnosis = function(pane, cleanCode, sName, data) {
         window.openChanlunKlineModal = openChanlunKlineModal;
 
         function openChanlunDiagnosisModal() {
-            const code = String(_clCurrentCode || window._clCurrentCode || '').replace(/[^0-9a-zA-Z]/g, '');
+            const code = normalizeStockCode(_clCurrentCode || window._clCurrentCode || '');
             if (!code) return;
             const sName = window._clCurrentName || document.getElementById('cl-stock-name')?.innerText || code;
             if (typeof openTsFinaModal === 'function') {
@@ -33654,7 +33690,7 @@ window.renderTsChanlunDiagnosis = function(pane, cleanCode, sName, data) {
         window.openChanlunDiagnosisModal = openChanlunDiagnosisModal;
 
         function openKpDiagnosisModal() {
-            const code = String(currentKpSymbol || '').replace(/[^0-9a-zA-Z]/g, '');
+            const code = normalizeStockCode(currentKpSymbol || '');
             if (!code) return;
             const name = currentKpStockName || document.getElementById('kp-stock-name')?.innerText || code;
             if (typeof openTsFinaModal === 'function') {
@@ -33844,18 +33880,18 @@ window.renderTsChanlunDiagnosis = function(pane, cleanCode, sName, data) {
                                ((_clWindowMode === 'dual' || _clWindowMode === 'dual_h') ? ['left', 'right'] : ['left']);
             const allInCache = activeWins.every(w => {
                 const p = (w === 'left') ? _clLeftPeriods : (w === 'w2') ? _clW2Periods : (w === 'right') ? _clRightPeriods : _clW4Periods;
-                return _clBacktrackCache.has(getClBacktrackKey(_clCurrentCode, p, _clBacktrackDate));
+                return _clBacktrackCache.has(getClBacktrackKey(_clCurrentCode, p, _clBacktrackDate, _clWindowCustomCounts[w] || 400));
             });
 
             window._clResetZoomToLatest = true;
             window._clForceAlignLatestBar = true;
 
             if (allInCache) {
-                _clLeftCachedData = _clBacktrackCache.get(getClBacktrackKey(_clCurrentCode, _clLeftPeriods, _clBacktrackDate));
+                _clLeftCachedData = _clBacktrackCache.get(getClBacktrackKey(_clCurrentCode, _clLeftPeriods, _clBacktrackDate, _clWindowCustomCounts['left'] || 400));
                 _clCachedData = _clLeftCachedData;
-                if (activeWins.includes('w2')) _clW2CachedData = _clBacktrackCache.get(getClBacktrackKey(_clCurrentCode, _clW2Periods, _clBacktrackDate));
-                if (activeWins.includes('right')) _clRightCachedData = _clBacktrackCache.get(getClBacktrackKey(_clCurrentCode, _clRightPeriods, _clBacktrackDate));
-                if (activeWins.includes('w4')) _clW4CachedData = _clBacktrackCache.get(getClBacktrackKey(_clCurrentCode, _clW4Periods, _clBacktrackDate));
+                if (activeWins.includes('w2')) _clW2CachedData = _clBacktrackCache.get(getClBacktrackKey(_clCurrentCode, _clW2Periods, _clBacktrackDate, _clWindowCustomCounts['w2'] || 400));
+                if (activeWins.includes('right')) _clRightCachedData = _clBacktrackCache.get(getClBacktrackKey(_clCurrentCode, _clRightPeriods, _clBacktrackDate, _clWindowCustomCounts['right'] || 400));
+                if (activeWins.includes('w4')) _clW4CachedData = _clBacktrackCache.get(getClBacktrackKey(_clCurrentCode, _clW4Periods, _clBacktrackDate, _clWindowCustomCounts['w4'] || 400));
                 const activeWinData = getActiveWindowData() || _clLeftCachedData;
                 updateChanlunOverview(activeWinData);
                 updateChanlunTimeline(activeWinData);
@@ -33985,15 +34021,15 @@ window.renderTsChanlunDiagnosis = function(pane, cleanCode, sName, data) {
                                        ((_clWindowMode === 'dual' || _clWindowMode === 'dual_h') ? ['left', 'right'] : ['left']);
                     const allInCache = activeWins.every(w => {
                         const p = (w === 'left') ? _clLeftPeriods : (w === 'w2') ? _clW2Periods : (w === 'right') ? _clRightPeriods : _clW4Periods;
-                        return _clBacktrackCache.has(getClBacktrackKey(_clCurrentCode, p, _clBacktrackDate));
+                        return _clBacktrackCache.has(getClBacktrackKey(_clCurrentCode, p, _clBacktrackDate, _clWindowCustomCounts[w] || 400));
                     });
 
                     if (allInCache) {
-                        _clLeftCachedData = _clBacktrackCache.get(getClBacktrackKey(_clCurrentCode, _clLeftPeriods, _clBacktrackDate));
+                        _clLeftCachedData = _clBacktrackCache.get(getClBacktrackKey(_clCurrentCode, _clLeftPeriods, _clBacktrackDate, _clWindowCustomCounts['left'] || 400));
                         _clCachedData = _clLeftCachedData;
-                        if (activeWins.includes('w2')) _clW2CachedData = _clBacktrackCache.get(getClBacktrackKey(_clCurrentCode, _clW2Periods, _clBacktrackDate));
-                        if (activeWins.includes('right')) _clRightCachedData = _clBacktrackCache.get(getClBacktrackKey(_clCurrentCode, _clRightPeriods, _clBacktrackDate));
-                        if (activeWins.includes('w4')) _clW4CachedData = _clBacktrackCache.get(getClBacktrackKey(_clCurrentCode, _clW4Periods, _clBacktrackDate));
+                        if (activeWins.includes('w2')) _clW2CachedData = _clBacktrackCache.get(getClBacktrackKey(_clCurrentCode, _clW2Periods, _clBacktrackDate, _clWindowCustomCounts['w2'] || 400));
+                        if (activeWins.includes('right')) _clRightCachedData = _clBacktrackCache.get(getClBacktrackKey(_clCurrentCode, _clRightPeriods, _clBacktrackDate, _clWindowCustomCounts['right'] || 400));
+                        if (activeWins.includes('w4')) _clW4CachedData = _clBacktrackCache.get(getClBacktrackKey(_clCurrentCode, _clW4Periods, _clBacktrackDate, _clWindowCustomCounts['w4'] || 400));
                         const activeWinData = getActiveWindowData() || _clLeftCachedData;
                         updateChanlunOverview(activeWinData);
                         updateChanlunTimeline(activeWinData);
@@ -34032,15 +34068,15 @@ window.renderTsChanlunDiagnosis = function(pane, cleanCode, sName, data) {
                                        ((_clWindowMode === 'dual' || _clWindowMode === 'dual_h') ? ['left', 'right'] : ['left']);
                     const allInCache = activeWins.every(w => {
                         const p = (w === 'left') ? _clLeftPeriods : (w === 'w2') ? _clW2Periods : (w === 'right') ? _clRightPeriods : _clW4Periods;
-                        return _clBacktrackCache.has(getClBacktrackKey(_clCurrentCode, p, _clBacktrackDate));
+                        return _clBacktrackCache.has(getClBacktrackKey(_clCurrentCode, p, _clBacktrackDate, _clWindowCustomCounts[w] || 400));
                     });
 
                     if (allInCache) {
-                        _clLeftCachedData = _clBacktrackCache.get(getClBacktrackKey(_clCurrentCode, _clLeftPeriods, _clBacktrackDate));
+                        _clLeftCachedData = _clBacktrackCache.get(getClBacktrackKey(_clCurrentCode, _clLeftPeriods, _clBacktrackDate, _clWindowCustomCounts['left'] || 400));
                         _clCachedData = _clLeftCachedData;
-                        if (activeWins.includes('w2')) _clW2CachedData = _clBacktrackCache.get(getClBacktrackKey(_clCurrentCode, _clW2Periods, _clBacktrackDate));
-                        if (activeWins.includes('right')) _clRightCachedData = _clBacktrackCache.get(getClBacktrackKey(_clCurrentCode, _clRightPeriods, _clBacktrackDate));
-                        if (activeWins.includes('w4')) _clW4CachedData = _clBacktrackCache.get(getClBacktrackKey(_clCurrentCode, _clW4Periods, _clBacktrackDate));
+                        if (activeWins.includes('w2')) _clW2CachedData = _clBacktrackCache.get(getClBacktrackKey(_clCurrentCode, _clW2Periods, _clBacktrackDate, _clWindowCustomCounts['w2'] || 400));
+                        if (activeWins.includes('right')) _clRightCachedData = _clBacktrackCache.get(getClBacktrackKey(_clCurrentCode, _clRightPeriods, _clBacktrackDate, _clWindowCustomCounts['right'] || 400));
+                        if (activeWins.includes('w4')) _clW4CachedData = _clBacktrackCache.get(getClBacktrackKey(_clCurrentCode, _clW4Periods, _clBacktrackDate, _clWindowCustomCounts['w4'] || 400));
                         const activeWinData = getActiveWindowData() || _clLeftCachedData;
                         updateChanlunOverview(activeWinData);
                         updateChanlunTimeline(activeWinData);
@@ -34128,15 +34164,15 @@ window.renderTsChanlunDiagnosis = function(pane, cleanCode, sName, data) {
                                ((_clWindowMode === 'dual' || _clWindowMode === 'dual_h') ? ['left', 'right'] : ['left']);
             const allInCache = activeWins.every(w => {
                 const p = (w === 'left') ? _clLeftPeriods : (w === 'w2') ? _clW2Periods : (w === 'right') ? _clRightPeriods : _clW4Periods;
-                return _clBacktrackCache.has(getClBacktrackKey(_clCurrentCode, p, _clBacktrackDate));
+                return _clBacktrackCache.has(getClBacktrackKey(_clCurrentCode, p, _clBacktrackDate, _clWindowCustomCounts[w] || 400));
             });
 
             if (allInCache) {
-                _clLeftCachedData = _clBacktrackCache.get(getClBacktrackKey(_clCurrentCode, _clLeftPeriods, _clBacktrackDate));
+                _clLeftCachedData = _clBacktrackCache.get(getClBacktrackKey(_clCurrentCode, _clLeftPeriods, _clBacktrackDate, _clWindowCustomCounts['left'] || 400));
                 _clCachedData = _clLeftCachedData;
-                if (activeWins.includes('w2')) _clW2CachedData = _clBacktrackCache.get(getClBacktrackKey(_clCurrentCode, _clW2Periods, _clBacktrackDate));
-                if (activeWins.includes('right')) _clRightCachedData = _clBacktrackCache.get(getClBacktrackKey(_clCurrentCode, _clRightPeriods, _clBacktrackDate));
-                if (activeWins.includes('w4')) _clW4CachedData = _clBacktrackCache.get(getClBacktrackKey(_clCurrentCode, _clW4Periods, _clBacktrackDate));
+                if (activeWins.includes('w2')) _clW2CachedData = _clBacktrackCache.get(getClBacktrackKey(_clCurrentCode, _clW2Periods, _clBacktrackDate, _clWindowCustomCounts['w2'] || 400));
+                if (activeWins.includes('right')) _clRightCachedData = _clBacktrackCache.get(getClBacktrackKey(_clCurrentCode, _clRightPeriods, _clBacktrackDate, _clWindowCustomCounts['right'] || 400));
+                if (activeWins.includes('w4')) _clW4CachedData = _clBacktrackCache.get(getClBacktrackKey(_clCurrentCode, _clW4Periods, _clBacktrackDate, _clWindowCustomCounts['w4'] || 400));
                 const activeWinData = getActiveWindowData() || _clLeftCachedData;
                 updateChanlunOverview(activeWinData);
                 updateChanlunTimeline(activeWinData);
@@ -34254,6 +34290,7 @@ window.renderTsChanlunDiagnosis = function(pane, cleanCode, sName, data) {
 
         window.changeWindowKlineCount = async function(side, targetCount, isAutoExpand = false) {
             if (_clExpandingWindows.has(side)) return;
+            const prevCount = _clWindowCustomCounts[side] || 400;
             _clWindowCustomCounts[side] = targetCount;
             _clExpandingWindows.add(side);
             updateWindowKlineTierUI(side);
@@ -34261,7 +34298,7 @@ window.renderTsChanlunDiagnosis = function(pane, cleanCode, sName, data) {
             const chartInst = (side === 'left') ? window.chanlunChart 
                 : (side === 'w2' ? window.chanlunChartW2 
                 : (side === 'right' ? window.chanlunChartRight : window.chanlunChartW4));
-            if (chartInst && targetCount >= 4800) {
+            if (chartInst && (!isAutoExpand || targetCount >= 1600)) {
                 chartInst.showLoading({
                     text: `正在拉取并解析 ${targetCount} 根K线...`,
                     color: '#06b6d4',
@@ -34284,39 +34321,58 @@ window.renderTsChanlunDiagnosis = function(pane, cleanCode, sName, data) {
                 query.set('code', _clCurrentCode);
                 query.set('periods', periods);
                 query.set('count', String(targetCount));
-                if (_clIsBacktracking && _clBacktrackDate) {
-                    query.set('cutoff_date', _clBacktrackDate);
+                const effectiveCutoff = _clIsBacktracking
+                    ? (_clBacktrackDate || document.getElementById('cl-cutoff-date')?.value || '')
+                    : '';
+                if (effectiveCutoff) {
+                    query.set('cutoff_date', effectiveCutoff);
                 }
 
                 const resp = await fetch(`/api/v1/chanlun/resonance?${query.toString()}`);
-                if (resp.ok) {
-                    const data = await resp.json();
-                    if (side === 'left') { _clLeftCachedData = data; _clCachedData = data; }
-                    else if (side === 'w2') { _clW2CachedData = data; }
-                    else if (side === 'right') { _clRightCachedData = data; }
-                    else if (side === 'w4') { _clW4CachedData = data; }
+                if (!resp.ok) {
+                    throw new Error(`HTTP ${resp.status} ${resp.statusText}`);
+                }
+                const data = await resp.json();
+                if (!data || !data.unified_chart || !Array.isArray(data.unified_chart.dates)) {
+                    throw new Error(data?.detail || data?.message || '返回的K线数据格式异常');
+                }
+                if (side === 'left') { _clLeftCachedData = data; _clCachedData = data; }
+                else if (side === 'w2') { _clW2CachedData = data; }
+                else if (side === 'right') { _clRightCachedData = data; }
+                else if (side === 'w4') { _clW4CachedData = data; }
 
-                    const newDates = data?.unified_chart?.dates || [];
-                    let customPrevZoom = null;
-                    if (isAutoExpand && anchorDate && newDates.length > 0) {
-                        const anchorIdx = newDates.indexOf(anchorDate);
-                        if (anchorIdx > 0) {
-                            const anchorPct = (anchorIdx / newDates.length) * 100;
-                            customPrevZoom = { start: Math.max(0, anchorPct - 6), end: Math.min(100, anchorPct + 20) };
-                        }
-                    } else if (!isAutoExpand) {
-                        // 用户从下拉菜单或按钮主动切换大数量级时，呈现全景全量K线（0%~100%），让历史K线一览无余
-                        customPrevZoom = { start: 0, end: 100 };
+                if (effectiveCutoff) {
+                    _clBacktrackCache.set(getClBacktrackKey(_clCurrentCode, periods, effectiveCutoff, targetCount), data);
+                }
+
+                const newDates = data?.unified_chart?.dates || [];
+                let customPrevZoom = null;
+                if (isAutoExpand && anchorDate && newDates.length > 0) {
+                    const anchorIdx = newDates.indexOf(anchorDate);
+                    if (anchorIdx > 0) {
+                        const anchorPct = (anchorIdx / newDates.length) * 100;
+                        customPrevZoom = { start: Math.max(0, anchorPct - 6), end: Math.min(100, anchorPct + 20) };
                     }
-                    renderSingleChanlunChart(side, data, customPrevZoom);
-                    if (side === 'left') {
-                        if (typeof updateChanlunOverview === 'function') updateChanlunOverview(data);
-                        if (typeof updateChanlunTimeline === 'function') updateChanlunTimeline(data);
-                        if (typeof renderChanlunSignalsTable === 'function') renderChanlunSignalsTable(data);
-                    }
+                } else if (!isAutoExpand) {
+                    // 用户从下拉菜单或按钮主动切换大数量级时，呈现全景全量K线（0%~100%），让历史K线一览无余
+                    customPrevZoom = { start: 0, end: 100 };
+                }
+                // 确保此前遗留的回溯重置标志不会覆盖本次用户选择的缩放视角
+                window._clResetZoomToLatest = false;
+                window._clForceAlignLatestBar = false;
+                renderSingleChanlunChart(side, data, customPrevZoom);
+                const activeKey = (_clActiveWindow && ['left', 'w2', 'right', 'w4'].includes(_clActiveWindow)) ? _clActiveWindow : 'left';
+                if (side === activeKey || side === 'left') {
+                    if (typeof updateChanlunOverview === 'function') updateChanlunOverview(data);
+                    if (typeof updateChanlunTimeline === 'function') updateChanlunTimeline(data);
+                    if (typeof renderChanlunSignalsTable === 'function') renderChanlunSignalsTable(data);
                 }
             } catch (e) {
                 console.warn('changeWindowKlineCount error:', e);
+                _clWindowCustomCounts[side] = prevCount;
+                if (!isAutoExpand && typeof showToast === 'function') {
+                    showToast('K线根数刷新失败', e?.message || '请稍后重试');
+                }
             } finally {
                 if (chartInst) {
                     try { chartInst.hideLoading(); } catch (_) {}

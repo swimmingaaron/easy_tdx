@@ -85,10 +85,10 @@ def _get_board_tag(sym: str) -> dict[str, str]:
         .replace(".BK", "").replace("BK", "")
         .replace(".", "")
     )
-    is_sh = raw_upper.endswith(".SH") or raw_upper.startswith("SH")
+    is_sh = raw_upper.endswith(".SH") or raw_upper.endswith("SH") or raw_upper.startswith("SH")
     if clean == "999688" or (clean == "000688" and is_sh):
         return {"label": "科", "color": "#a855f7"}
-    if clean in ("999999", "000001", "000300", "399300", "399001"):
+    if clean in ("999999", "000300", "399300", "399001") or (clean in ("000001", "000016", "000852", "000905") and is_sh):
         return {"label": "指", "color": "#3b82f6"}
     if clean == "399006":
         return {"label": "创", "color": "#f97316"}
@@ -167,12 +167,13 @@ def _resolve_stock_board_info(code: str, raw_sym: str = "") -> dict[str, str]:
         b_name = _BOARD_NAME_MAP.get(clean) or get_stock_name(clean)
         return {"board_code": clean, "board_name": b_name}
     is_sh = "SH" in (code + raw_sym).upper()
-    if clean in ("999999", "399001", "399006", "000300", "899050") or (clean in ("000688", "999688") and (is_sh or clean == "999688")):
+    if clean in ("999999", "399001", "399006", "000300", "899050") or (clean in ("000688", "999688", "000001", "000016", "000852", "000905") and (is_sh or clean == "999688")):
         return {"board_code": clean, "board_name": "宽基指数"}
-        
+
+    cache_key = f"{clean}.SH" if (is_sh and clean.startswith("00")) else clean
     with _STOCK_BOARD_LOCK:
-        if clean in _STOCK_BOARD_CACHE:
-            return _STOCK_BOARD_CACHE[clean]
+        if cache_key in _STOCK_BOARD_CACHE:
+            return _STOCK_BOARD_CACHE[cache_key]
             
     b_code = ""
     b_name = "--"
@@ -201,7 +202,7 @@ def _resolve_stock_board_info(code: str, raw_sym: str = "") -> dict[str, str]:
         
     res = {"board_code": b_code, "board_name": b_name}
     with _STOCK_BOARD_LOCK:
-        _STOCK_BOARD_CACHE[clean] = res
+        _STOCK_BOARD_CACHE[cache_key] = res
     return res
 
 
@@ -255,10 +256,23 @@ def get_realtime_quotes(symbols: str | None = Query(None, description="Comma-sep
     global _REALTIME_QUOTES_CACHE
     now = time.time()
     
+    def _canon_realtime_sym(raw_s: str) -> str:
+        u = raw_s.strip().upper()
+        if not u:
+            return ""
+        is_sh = u.startswith("SH") or u.endswith(".SH") or u.endswith("SH")
+        d = "".join(ch for ch in u if ch.isdigit())
+        if not d:
+            return ""
+        if d == "999688":
+            return "000688.SH"
+        if is_sh and d.startswith("00"):
+            return f"{d}.SH"
+        return d
+
     clean_syms: list[str] = []
     if symbols:
-        raw_list = [s.strip().upper().replace("SH", "").replace("SZ", "").replace("BJ", "").replace(".", "") 
-                    for s in symbols.split(",") if s.strip()]
+        raw_list = [_canon_realtime_sym(s) for s in symbols.split(",") if s.strip()]
         seen = set()
         for s in raw_list:
             if s and s not in seen:
@@ -268,7 +282,7 @@ def get_realtime_quotes(symbols: str | None = Query(None, description="Comma-sep
     # If no symbols provided, check default cache and load persistent watchlist
     if not clean_syms:
         from easy_tdx.watchlist_store import load_watchlist
-        clean_syms = load_watchlist()
+        clean_syms = [_canon_realtime_sym(s) for s in load_watchlist() if _canon_realtime_sym(s)]
         with _REALTIME_QUOTES_LOCK:
             if _REALTIME_QUOTES_CACHE is not None:
                 ts, cached = _REALTIME_QUOTES_CACHE
@@ -276,15 +290,20 @@ def get_realtime_quotes(symbols: str | None = Query(None, description="Comma-sep
                     return {"status": "success", "count": len(cached), "data": cached}
 
     real_quotes = fetch_realtime_pool_quotes(clean_syms)
-    quote_map = {q["code"]: q for q in real_quotes}
+    quote_map = {}
+    for q in real_quotes:
+        if q.get("full_symbol"):
+            quote_map[q["full_symbol"]] = q
+        if q.get("code") and q["code"] not in quote_map:
+            quote_map[q["code"]] = q
     data = []
     
     for code in clean_syms:
         name = get_stock_name(code)
         mkt, full_sym = _get_market_suffix(code)
+        rq = quote_map.get(full_sym) or quote_map.get(code)
         
-        if code in quote_map:
-            rq = quote_map[code]
+        if rq is not None:
             p = rq["price"]
             chg = rq["change_pct"]
             h = rq["high"]
@@ -699,10 +718,15 @@ def get_kline(
     # Real-time enrichment from TDX MAC quote protocol (cached to eliminate 500ms socket latency on period switches)
     now_q = time.time()
     mac_ttl = 10.0 if is_trading_time() else 3600.0
+    mac_cache_key = full_sym
+    is_index_sym = (
+        clean_sym.startswith(("88", "99", "399", "899"))
+        or (mkt == "SH" and clean_sym.startswith("00"))
+    )
     cached_mac = None
     with _STOCK_MAC_LOCK:
-        if clean_sym in _STOCK_MAC_CACHE:
-            ts_q, c_val = _STOCK_MAC_CACHE[clean_sym]
+        if mac_cache_key in _STOCK_MAC_CACHE:
+            ts_q, c_val = _STOCK_MAC_CACHE[mac_cache_key]
             if now_q - ts_q < mac_ttl:
                 cached_mac = c_val
 
@@ -712,7 +736,7 @@ def get_kline(
             if _REALTIME_QUOTES_CACHE:
                 _, q_list = _REALTIME_QUOTES_CACHE
                 for q_item in q_list:
-                    if q_item.get("code") == clean_sym or q_item.get("symbol") == clean_sym:
+                    if q_item.get("full_symbol") == full_sym or (not is_index_sym and (q_item.get("code") == clean_sym or q_item.get("symbol") == clean_sym)):
                         t_cap_yi = float(q_item.get("total_mv_yi") or 0.0)
                         f_cap_yi = float(q_item.get("float_mv_yi") or t_cap_yi)
                         cached_mac = {
@@ -732,7 +756,7 @@ def get_kline(
                             "main_net_10d_amount": q_item.get("main_net_10d", m10_real),
                         }
                         with _STOCK_MAC_LOCK:
-                            _STOCK_MAC_CACHE[clean_sym] = (now_q, cached_mac)
+                            _STOCK_MAC_CACHE[mac_cache_key] = (now_q, cached_mac)
                         break
 
     if cached_mac:
@@ -773,14 +797,14 @@ def get_kline(
         m5_real = cached_mac.get("main_net_5d_amount", 0.0)
         m10_real = cached_mac.get("main_net_10d_amount", 0.0)
 
-        # 核心修复：若快照缓存中缺失 PE 数据，主动向 TDX MAC 协议补齐 PE_DYNAMIC / PE_TTM / PE_STATIC
-        if pe_dynamic is None and pe_ttm is None and not clean_sym.startswith("88"):
+        # 核心修复：若快照缓存中缺失 PE 数据，主动向 TDX MAC 协议补齐 PE_DYNAMIC / PE_TTM / PE_STATIC（指数跳过）
+        if pe_dynamic is None and pe_ttm is None and not is_index_sym:
             try:
                 from easy_tdx.market_overview import _get_or_create_mac_client
                 from easy_tdx.codec.bitmap import FieldBit
                 mac = _get_or_create_mac_client()
                 fields = [FieldBit.PE_DYNAMIC, FieldBit.PE_TTM, FieldBit.PE_STATIC]
-                mac_mkt = 1 if (clean_sym.startswith(("5", "6", "9")) or raw_sym.upper().endswith("SH")) else 0
+                mac_mkt = 1 if mkt == "SH" else (2 if mkt == "BJ" else 0)
                 df_pe = mac.get_stock_quotes([(mac_mkt, clean_sym)], fields=fields)
                 if df_pe is not None and not df_pe.empty:
                     row_pe = df_pe.iloc[0]
@@ -820,7 +844,7 @@ def get_kline(
                 + FieldBit.MAIN_NET_5D_AMOUNT
                 + FieldBit.MAIN_NET_10D_AMOUNT
             )
-            mac_mkt = 1 if (clean_sym.startswith(("5", "6", "9")) or raw_sym.upper().endswith("SH")) else 0
+            mac_mkt = 1 if mkt == "SH" else (2 if mkt == "BJ" else 0)
             df_q = mac.get_stock_quotes([(mac_mkt, clean_sym)], fields=fields)
             if df_q is not None and not df_q.empty:
                 row_q = df_q.iloc[0]
@@ -868,7 +892,7 @@ def get_kline(
                 m10_real = float(row_q.get("main_net_10d_amount") or 0.0)
 
                 with _STOCK_MAC_LOCK:
-                    _STOCK_MAC_CACHE[clean_sym] = (now_q, {
+                    _STOCK_MAC_CACHE[mac_cache_key] = (now_q, {
                         "total_market_cap_ab": t_cap,
                         "total_shares": tot_shares,
                         "float_shares": flt_shares,
@@ -888,8 +912,8 @@ def get_kline(
         except Exception as e:
             logger.debug(f"Failed to fetch TDX MAC quotes for {clean_sym}: {e}")
 
-    # Fallback to financial report capital shares if market caps still missing
-    if total_val_yi <= 0 or float_val_yi <= 0:
+    # Fallback to financial report capital shares if market caps still missing (indices skip stock shares)
+    if not is_index_sym and (total_val_yi <= 0 or float_val_yi <= 0):
         tot_w, flt_w = _get_stock_capital_shares(clean_sym)
         if tot_w > 0 and last_price > 0 and total_val_yi <= 0:
             total_val_yi = round((tot_w * 10000.0 * last_price) / 1e8, 2)
@@ -975,7 +999,7 @@ def get_kline(
         day_target_flows = {}
         try:
             df_day = None
-            day_base_k = f"{clean_sym}_DAY"
+            day_base_k = f"{full_sym}_DAY_{adj_str}"
             with _KLINE_CACHE_LOCK:
                 if day_base_k in _KLINE_BASE_CACHE:
                     _, c_res = _KLINE_BASE_CACHE[day_base_k]
@@ -1167,7 +1191,7 @@ def get_kline(
     with _KLINE_CACHE_LOCK:
         if not clean_end_date:
             _KLINE_BASE_CACHE[base_k] = (now, res)
-            _KLINE_CACHE[f"{clean_sym}_{period.upper()}_{len(bars_data)}"] = (now, res)
+            _KLINE_CACHE[f"{full_sym}_{period.upper()}_{len(bars_data)}_{adj_str}"] = (now, res)
         if len(bars_data) != n_bars:
             sliced_data = bars_data[-n_bars:]
             res_slice = dict(res)

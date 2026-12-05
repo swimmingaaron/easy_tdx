@@ -104,8 +104,10 @@ class KlineDiskCache:
                         import json
                         with open(meta_fp, "r", encoding="utf-8") as mf:
                             meta = json.load(mf)
-                        if meta.get("full_history"):
+                        if meta.get("full_history") and len(df) not in (400, 800):
                             df.attrs["full_history"] = True
+                        elif len(df) in (400, 800):
+                            df.attrs["full_history"] = False
                     except Exception:
                         pass
                 return df
@@ -132,21 +134,42 @@ class KlineDiskCache:
         meta_fp = self._get_meta_path(symbol, period, adjust)
         try:
             p_upper = str(period).strip().upper()
-            if any(k in p_upper for k in ("5F", "5M")):
-                max_keep = 16000  # 保证 12000 根 5F 分钟线完整持久化并留有充裕余量
-            elif any(k in p_upper for k in ("1F", "1M", "15F", "15M", "30F", "30M")):
-                max_keep = 6000
+            if any(k in p_upper for k in ("1F", "1M", "5F", "5M", "15F", "15M", "30F", "30M", "60F", "60M", "120F", "120M")):
+                max_keep = 16000  # 保证最高 12000 根分钟线完整持久化并留有充裕余量
             else:
                 max_keep = 5000
 
-            save_df = df.iloc[-max_keep:].copy().reset_index(drop=True)
-
-            # 保留或设置新股全量历史属性
+            # 保护已有更深历史：防止小条数切片覆盖掉本地已缓存的 12000 根全量历史
+            work_df = df
             is_full = (
                 full_history
                 if full_history is not None
                 else bool(getattr(df, "attrs", {}).get("full_history", False))
             )
+            if fp.is_file():
+                try:
+                    existing_df = self.read_cached(symbol, period, adjust)
+                    if existing_df is not None and not existing_df.empty and len(existing_df) > len(df):
+                        dt_col = "date" if "date" in existing_df.columns else "datetime"
+                        new_part = df.copy()
+                        if dt_col not in new_part.columns:
+                            other_dt = "datetime" if dt_col == "date" else "date"
+                            if other_dt in new_part.columns:
+                                new_part = new_part.rename(columns={other_dt: dt_col})
+                        if dt_col in new_part.columns:
+                            merged_all = pd.concat([existing_df, new_part], ignore_index=True)
+                            merged_all.drop_duplicates(subset=[dt_col], keep="last", inplace=True)
+                            merged_all.sort_values(by=dt_col, inplace=True)
+                            merged_all.reset_index(drop=True, inplace=True)
+                            work_df = merged_all
+                            is_full = bool(is_full or getattr(existing_df, "attrs", {}).get("full_history", False))
+                except Exception:
+                    pass
+
+            was_truncated = len(work_df) > max_keep
+            save_df = work_df.iloc[-max_keep:].copy().reset_index(drop=True) if was_truncated else work_df.copy().reset_index(drop=True)
+            if was_truncated or len(save_df) in (400, 800):
+                is_full = False
             save_df.attrs["full_history"] = is_full
 
             with open(fp, "wb") as f:
