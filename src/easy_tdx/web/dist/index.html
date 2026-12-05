@@ -29159,13 +29159,16 @@ window.renderTsChanlunDiagnosis = function(pane, cleanCode, sName, data) {
                     qQuery.set('periods_w2', _clW2Periods);
                     qQuery.set('periods_w3', _clRightPeriods);
                     qQuery.set('periods_w4', _clW4Periods);
-                    const maxCount = Math.max(
-                        _clWindowCustomCounts['left'] || 400,
-                        _clWindowCustomCounts['w2'] || 400,
-                        _clWindowCustomCounts['right'] || 400,
-                        _clWindowCustomCounts['w4'] || 400
-                    );
+                    const cLeft = _clWindowCustomCounts['left'] || 400;
+                    const cW2 = _clWindowCustomCounts['w2'] || 400;
+                    const cRight = _clWindowCustomCounts['right'] || 400;
+                    const cW4 = _clWindowCustomCounts['w4'] || 400;
+                    const maxCount = Math.max(cLeft, cW2, cRight, cW4);
                     qQuery.set('count', String(maxCount));
+                    qQuery.set('count_w1', String(cLeft));
+                    qQuery.set('count_w2', String(cW2));
+                    qQuery.set('count_w3', String(cRight));
+                    qQuery.set('count_w4', String(cW4));
                     if (_clIsBacktracking && _clBacktrackDate) {
                         qQuery.set('cutoff_date', _clBacktrackDate);
                     }
@@ -34178,10 +34181,16 @@ window.renderTsChanlunDiagnosis = function(pane, cleanCode, sName, data) {
                 updateChanlunTimeline(activeWinData);
                 renderChanlunSignalsTable(activeWinData);
                 renderChanlunChart();
-                return;
+                return Promise.resolve();
             }
 
-            if (_clBacktrackDebounceTimer) clearTimeout(_clBacktrackDebounceTimer);
+            if (_clBacktrackDebounceTimer) {
+                clearTimeout(_clBacktrackDebounceTimer);
+                _clBacktrackDebounceTimer = null;
+            }
+            if (evt && evt.immediate) {
+                return triggerChanlunBacktrackLoad();
+            }
             _clBacktrackDebounceTimer = setTimeout(() => {
                 triggerChanlunBacktrackLoad();
             }, 80);
@@ -34195,35 +34204,83 @@ window.renderTsChanlunDiagnosis = function(pane, cleanCode, sName, data) {
             }
         }
 
-        function startChanlunReplay() {
-            _clIsPlayingReplay = true;
-            const icon = document.getElementById('cl-replay-play-icon');
-            const btn = document.getElementById('cl-btn-play-replay');
-            if (icon) icon.setAttribute('data-lucide', 'pause');
-            if (btn) btn.className = 'h-6 w-6 rounded text-rose-400 bg-rose-950/80 border border-rose-800 transition cursor-pointer flex items-center justify-center shrink-0';
-            if (window.lucide) lucide.createIcons();
+        let _clReplayToken = 0;
 
-            _clReplayTimer = setInterval(() => {
-                if (!_clCachedData || !_clCachedData.backtrack_timeline) return;
-                const dates = _clCachedData.backtrack_timeline.available_dates || [];
-                if (_clBacktrackIndex >= dates.length - 1) {
-                    stopChanlunReplay();
-                    return;
+        function startChanlunReplay() {
+            if (_clIsPlayingReplay) return;
+            _clIsPlayingReplay = true;
+            const myToken = ++_clReplayToken;
+            const btn = document.getElementById('cl-btn-play-replay');
+            if (btn) {
+                btn.className = 'h-6 w-6 rounded text-rose-400 bg-rose-950/80 border border-rose-800 transition cursor-pointer flex items-center justify-center shrink-0';
+                btn.innerHTML = '<i id="cl-replay-play-icon" data-lucide="pause" class="w-3.5 h-3.5"></i>';
+                if (window.lucide) lucide.createIcons();
+            }
+
+            // 采用串行等待渲染循环替代盲目 setInterval：
+            // 1. 始终以当前主控激活窗口的时间轴为准（避免 12000 根分钟线索引大于窗1长度被误判结束）；
+            // 2. 等待本帧数据拉取与 ECharts 渲染完成后再步进下一根，彻底消除高根数(3200~12000)下旧请求被连续 abort 导致画面冻结的死锁。
+            (async () => {
+                while (_clIsPlayingReplay && myToken === _clReplayToken) {
+                    const activeData = getActiveWindowData() || _clCachedData;
+                    const dates = activeData?.backtrack_timeline?.available_dates || [];
+                    if (!dates.length) {
+                        stopChanlunReplay();
+                        break;
+                    }
+                    if (_clBacktrackDate) {
+                        let curIdx = dates.indexOf(_clBacktrackDate);
+                        if (curIdx < 0) {
+                            const d10 = _clBacktrackDate.slice(0, 10);
+                            for (let i = dates.length - 1; i >= 0; i--) {
+                                if (dates[i].startsWith(d10) || dates[i] <= _clBacktrackDate) {
+                                    curIdx = i;
+                                    break;
+                                }
+                            }
+                        }
+                        if (curIdx >= 0) _clBacktrackIndex = curIdx;
+                    }
+                    if (_clBacktrackIndex >= dates.length - 1) {
+                        stopChanlunReplay();
+                        break;
+                    }
+
+                    const t0 = Date.now();
+                    try {
+                        const p = stepChanlunBacktrack(1, { type: 'replay', shiftKey: true, immediate: true });
+                        if (p && typeof p.then === 'function') {
+                            await p;
+                        }
+                    } catch (e) {
+                        console.debug('Replay step ignored:', e);
+                    }
+                    if (!_clIsPlayingReplay || myToken !== _clReplayToken) break;
+
+                    const elapsed = Date.now() - t0;
+                    const waitMs = Math.max(350, 1000 - elapsed);
+                    await new Promise((resolve) => {
+                        _clReplayTimer = setTimeout(() => {
+                            _clReplayTimer = null;
+                            resolve();
+                        }, waitMs);
+                    });
                 }
-                stepChanlunBacktrack(1, { type: 'replay', shiftKey: true });
-            }, 1000);
+            })();
         }
 
         function stopChanlunReplay() {
             _clIsPlayingReplay = false;
-            const icon = document.getElementById('cl-replay-play-icon');
+            _clReplayToken++;
             const btn = document.getElementById('cl-btn-play-replay');
-            if (icon) icon.setAttribute('data-lucide', 'play');
-            if (btn) btn.className = 'h-6 w-6 rounded text-slate-400 hover:text-emerald-400 hover:bg-emerald-950/60 border border-transparent hover:border-emerald-800 transition cursor-pointer flex items-center justify-center shrink-0';
-            if (window.lucide) lucide.createIcons();
+            if (btn) {
+                btn.className = 'h-6 w-6 rounded text-slate-400 hover:text-emerald-400 hover:bg-emerald-950/60 border border-transparent hover:border-emerald-800 transition cursor-pointer flex items-center justify-center shrink-0';
+                btn.innerHTML = '<i id="cl-replay-play-icon" data-lucide="play" class="w-3.5 h-3.5"></i>';
+                if (window.lucide) lucide.createIcons();
+            }
 
             if (_clReplayTimer) {
-                clearInterval(_clReplayTimer);
+                clearTimeout(_clReplayTimer);
                 _clReplayTimer = null;
             }
         }
@@ -34362,7 +34419,7 @@ window.renderTsChanlunDiagnosis = function(pane, cleanCode, sName, data) {
                 window._clForceAlignLatestBar = false;
                 renderSingleChanlunChart(side, data, customPrevZoom);
                 const activeKey = (_clActiveWindow && ['left', 'w2', 'right', 'w4'].includes(_clActiveWindow)) ? _clActiveWindow : 'left';
-                if (side === activeKey || side === 'left') {
+                if (side === activeKey) {
                     if (typeof updateChanlunOverview === 'function') updateChanlunOverview(data);
                     if (typeof updateChanlunTimeline === 'function') updateChanlunTimeline(data);
                     if (typeof renderChanlunSignalsTable === 'function') renderChanlunSignalsTable(data);

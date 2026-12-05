@@ -2953,6 +2953,10 @@ def analyze_quad_resonance(
     periods_w3: str = "WEEK,DAY,30F",
     periods_w4: str = "DAY,30F,5F",
     count: int = 800,
+    count_w1: int | None = None,
+    count_w2: int | None = None,
+    count_w3: int | None = None,
+    count_w4: int | None = None,
     cutoff_date: str | None = None,
     force_refresh: bool = False,
 ) -> dict[str, Any]:
@@ -2963,8 +2967,26 @@ def analyze_quad_resonance(
     clean_code = _normalize_chanlun_symbol(code)
     clean_cutoff = str(cutoff_date).strip() if cutoff_date and str(cutoff_date).strip() else None
 
+    win_counts = {
+        "left": int(count_w1) if count_w1 else int(count),
+        "w2": int(count_w2) if count_w2 else int(count),
+        "right": int(count_w3) if count_w3 else int(count),
+        "w4": int(count_w4) if count_w4 else int(count),
+    }
+
     # 高速内存缓存检查：历史回溯或同参数重复请求 0ms 瞬间直出
-    cache_key = (clean_code, periods_w1, periods_w2, periods_w3, periods_w4, count, clean_cutoff)
+    cache_key = (
+        clean_code,
+        periods_w1,
+        periods_w2,
+        periods_w3,
+        periods_w4,
+        win_counts["left"],
+        win_counts["w2"],
+        win_counts["right"],
+        win_counts["w4"],
+        clean_cutoff,
+    )
     if not force_refresh:
         with _QUAD_RESONANCE_CACHE_LOCK:
             if cache_key in _QUAD_RESONANCE_CACHE:
@@ -2979,12 +3001,48 @@ def analyze_quad_resonance(
         "w4": periods_w4,
     }
 
-    # 1. 搜集4个窗口全部唯一周期集合（通常仅有 6 个周期）
+    # 1. 搜集4个窗口全部唯一周期集合，并按各窗口独立 K 线根数计算每个周期所需深度（避免单窗 12000 拖慢全部4窗）
     unique_periods: list[str] = []
-    for p_str in windows_config.values():
-        for p in parse_three_periods(p_str):
+    period_req_count: dict[str, int] = {}
+    for w_key, p_str in windows_config.items():
+        p_triple = parse_three_periods(p_str)
+        w_cnt = win_counts[w_key]
+        low_p_w = p_triple[2]
+        for p in p_triple:
             if p not in unique_periods:
                 unique_periods.append(p)
+        # 基准小周期严格遵循该窗口选择的根数，中/高级别保证覆盖跨度即可
+        period_req_count[low_p_w] = max(period_req_count.get(low_p_w, 800), w_cnt)
+        if low_p_w in ("1F", "1M"):
+            cover_days = w_cnt / 240.0
+        elif low_p_w in ("5F", "5M"):
+            cover_days = w_cnt / 48.0
+        elif low_p_w in ("15F", "15M"):
+            cover_days = w_cnt / 16.0
+        elif low_p_w in ("30F", "30M"):
+            cover_days = w_cnt / 8.0
+        elif low_p_w in ("60F", "60M"):
+            cover_days = w_cnt / 4.0
+        else:
+            cover_days = float(w_cnt)
+        for p in (p_triple[1], p_triple[0]):
+            if p in ("5F", "5M"):
+                need_p = max(800, min(int(cover_days * 48 + 350), 6000))
+            elif p in ("15F", "15M"):
+                need_p = max(800, min(int(cover_days * 16 + 250), 4000))
+            elif p in ("30F", "30M"):
+                need_p = max(800, min(int(cover_days * 8 + 200), 3000))
+            elif p in ("60F", "60M", "120F", "120M"):
+                need_p = max(500, min(int(cover_days * 4 + 150), 1500))
+            elif p in ("DAY", "D"):
+                need_p = max(350, min(int(cover_days + 150), 800))
+            elif p in ("WEEK", "W"):
+                need_p = 350
+            elif p in ("MONTH", "M"):
+                need_p = 120
+            else:
+                need_p = 60
+            period_req_count[p] = max(period_req_count.get(p, 0), need_p)
 
     # 提前解析 cutoff_dt，便于在并行拉取周期K线时自动补足历史深度，防止回溯至较早日期时分钟线落空
     quad_cutoff_dt: Any = None
@@ -3001,18 +3059,21 @@ def analyze_quad_resonance(
     # 2. 并行预获取全部唯一周期的 K 线（单次网络 IO，写入统一缓存）
     _QUAD_MIN_PERIODS = ("5F", "5M", "1F", "1M", "15F", "15M", "30F", "30M", "60F", "60M", "120F", "120M")
 
+    def _period_keep_count(p_name: str) -> tuple[int, int]:
+        req_c = period_req_count.get(p_name, max(count, 800))
+        if p_name in ("SEASON", "QUARTER"):
+            return 60, 60
+        if p_name == "MONTH":
+            return 120, 120
+        if p_name == "WEEK":
+            return 350, 350
+        if p_name in _QUAD_MIN_PERIODS:
+            return min(max(req_c, 800), 12000), 12000
+        return min(max(req_c, 800), 3200), 3200
+
     def _fetch_p(p_name: str) -> tuple[str, pd.DataFrame]:
         spec = PERIOD_SPECS[p_name]
-        if p_name in ("SEASON", "QUARTER"):
-            base_cnt, max_cap = 60, 60
-        elif p_name == "MONTH":
-            base_cnt, max_cap = 120, 120
-        elif p_name == "WEEK":
-            base_cnt, max_cap = 350, 350
-        elif p_name in _QUAD_MIN_PERIODS:
-            base_cnt, max_cap = min(max(count, 800), 12000), 12000
-        else:
-            base_cnt, max_cap = min(max(count, 800), 3200), 3200
+        base_cnt, max_cap = _period_keep_count(p_name)
 
         fetch_cnt = (
             _calc_backtrack_fetch_count(p_name, base_cnt, quad_cutoff_dt, max_cap)
@@ -3075,7 +3136,7 @@ def analyze_quad_resonance(
                     sub_df = df_cur[dts <= quad_cutoff_dt].copy().reset_index(drop=True)
                     if len(sub_df) < 15:
                         sub_df = df_cur.iloc[:min(len(df_cur), 30)].copy().reset_index(drop=True)
-                    p_keep = 60 if p_name in ("SEASON", "QUARTER") else (120 if p_name == "MONTH" else (350 if p_name == "WEEK" else min(max(count, 800), 12000 if p_name in _QUAD_MIN_PERIODS else 3200)))
+                    p_keep, _ = _period_keep_count(p_name)
                     if len(sub_df) > p_keep:
                         sub_df = sub_df.iloc[-p_keep:].copy().reset_index(drop=True)
                     cutoff_dfs[p_name] = sub_df
@@ -3106,7 +3167,7 @@ def analyze_quad_resonance(
         data = analyze_multi_period_resonance(
             code=clean_code,
             periods=win_periods,
-            count=count,
+            count=win_counts[win_key],
             cutoff_date=cutoff_date,
             force_refresh=False,
             precomputed_results=shared_results,

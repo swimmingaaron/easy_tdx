@@ -132,6 +132,10 @@ async def chanlun_quad_resonance_get(
     periods_w3: str = "WEEK,DAY,30F",
     periods_w4: str = "DAY,30F,5F",
     count: int = 800,
+    count_w1: int | None = None,
+    count_w2: int | None = None,
+    count_w3: int | None = None,
+    count_w4: int | None = None,
     cutoff_date: str | None = None,
     force_refresh: bool = False,
 ) -> dict[str, Any]:
@@ -150,6 +154,10 @@ async def chanlun_quad_resonance_get(
         periods_w3=periods_w3,
         periods_w4=periods_w4,
         count=count,
+        count_w1=count_w1,
+        count_w2=count_w2,
+        count_w3=count_w3,
+        count_w4=count_w4,
         cutoff_date=cutoff_date,
         force_refresh=force_refresh,
     )
