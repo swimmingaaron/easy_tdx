@@ -117,27 +117,40 @@ def get_evaluation_progress(
 _RANGE_PRICE_CACHE: Dict[Tuple[str, str, str], Tuple[Optional[float], Optional[str], Optional[float], Optional[str]]] = {}
 _RANGE_CACHE_LOCK = threading.Lock()
 _SNAPSHOT_DATE_MAP: Dict[str, Dict[str, float]] = {}
+_SNAPSHOT_FILES_SIG: Tuple[Tuple[str, float], ...] = ()
 _SNAPSHOT_MAP_LOCK = threading.Lock()
 
 
 def _ensure_snapshot_map() -> Dict[str, Dict[str, float]]:
-    """加载历史全市场量化快照底表数据，用于全量标的秒级区间基准价对齐。"""
-    global _SNAPSHOT_DATE_MAP
+    """加载历史全市场量化日线快照底表数据，用于全量标的秒级区间基准价对齐（自动感知新增快照文件）。"""
+    global _SNAPSHOT_DATE_MAP, _SNAPSHOT_FILES_SIG
+    import glob
+    import re
+    from easy_tdx.trading_system.engine import _CACHE_DIR
+
+    pattern = os.path.join(_CACHE_DIR, "universe_all_*.json")
+    files = sorted(glob.glob(pattern))
+    # 仅纳入日线/旧版全市场快照，排除 30m/60m/120m/week/month 等非日线文件
+    day_files: List[Tuple[str, str, float]] = []
+    for f in files:
+        fname = os.path.basename(f)
+        m = re.match(r"^universe_all_(?:day_)?(\d{8})\.json$", fname)
+        if not m:
+            continue
+        raw_d = m.group(1)
+        fmt_d = f"{raw_d[:4]}-{raw_d[4:6]}-{raw_d[6:8]}"
+        try:
+            mtime = os.path.getmtime(f)
+        except OSError:
+            mtime = 0.0
+        day_files.append((fmt_d, f, mtime))
+
+    sig = tuple((f, mt) for _, f, mt in day_files)
     with _SNAPSHOT_MAP_LOCK:
-        if _SNAPSHOT_DATE_MAP:
+        if _SNAPSHOT_DATE_MAP and sig == _SNAPSHOT_FILES_SIG:
             return _SNAPSHOT_DATE_MAP
-        import glob
-        import re
-        from easy_tdx.trading_system.engine import _CACHE_DIR
-        pattern = os.path.join(_CACHE_DIR, "universe_all_*.json")
-        files = glob.glob(pattern)
         m_map: Dict[str, Dict[str, float]] = {}
-        for f in files:
-            m = re.search(r"2026\d{4}", f)
-            if not m:
-                continue
-            raw_d = m.group(0)
-            fmt_d = f"{raw_d[:4]}-{raw_d[4:6]}-{raw_d[6:8]}"
+        for fmt_d, f, _ in day_files:
             try:
                 with open(f, "r", encoding="utf-8") as fp:
                     data = json.load(fp)
@@ -152,7 +165,49 @@ def _ensure_snapshot_map() -> Dict[str, Dict[str, float]]:
             except Exception:
                 pass
         _SNAPSHOT_DATE_MAP = m_map
+        _SNAPSHOT_FILES_SIG = sig
         return _SNAPSHOT_DATE_MAP
+
+
+def _extract_range_from_df(
+    df: Any,
+    clean_sd: str,
+    clean_ed: str,
+) -> Optional[Tuple[float, str, Optional[float], Optional[str]]]:
+    """从日线 DataFrame 提取 [clean_sd, clean_ed] 区间的起始与截止收盘价。"""
+    if df is None or df.empty:
+        return None
+    dt_col = "datetime" if "datetime" in df.columns else ("date" if "date" in df.columns else None)
+    if not dt_col or "close" not in df.columns:
+        return None
+    dts = df[dt_col].astype(str).str.slice(0, 10)
+    sub_start = df[dts >= clean_sd]
+    if sub_start.empty:
+        return None
+    start_row = sub_start.iloc[0]
+    start_price = float(start_row["close"])
+    act_sd = str(start_row[dt_col])[:10]
+    if start_price <= 0:
+        return None
+
+    if clean_ed:
+        sub_end = df[dts <= clean_ed]
+        if not sub_end.empty:
+            end_row = sub_end.iloc[-1]
+            end_price: Optional[float] = float(end_row["close"])
+            act_ed: Optional[str] = str(end_row[dt_col])[:10]
+            # 若选定了跨日区间，但 K 线仅覆盖单日且起始与截止日期完全重合（如刚上市或缓存未覆盖），避免误算为 0.00%
+            if act_ed and act_ed < act_sd:
+                return None
+        else:
+            end_price = None
+            act_ed = None
+    else:
+        end_row = df.iloc[-1]
+        end_price = float(end_row["close"])
+        act_ed = str(end_row[dt_col])[:10]
+
+    return (start_price, act_sd, end_price, act_ed)
 
 
 def _get_range_prices(
@@ -165,8 +220,8 @@ def _get_range_prices(
     获取标的在 start_date 当天或其后首个交易日的收盘基准价，以及在 end_date 当天或其前最后交易日的收盘价。
     多级高速缓存设计：
       1. 内存高速缓存 (_RANGE_PRICE_CACHE)
-      2. 本地磁盘持久化 K 线库 (KlineDiskCache) 极速秒读 (无网络开销与锁争用)
-      3. 历史全市场量化快照底表 (_SNAPSHOT_DATE_MAP) O(1) 瞬时补齐
+      2. 本地磁盘持久化 K 线库 (KlineDiskCache) 极速秒读（同时兼容 market_data 写入的 "4" 与 chanlun 写入的 "DAY" 日线缓存）
+      3. 历史全市场量化快照底表 (_SNAPSHOT_DATE_MAP) O(1) 瞬时补齐（严防单日快照自比产生虚假 0.00%）
       4. 仅在小型自选/核心池 (allow_network=True) 且确实无缓存时，才发起网络兜底
     返回: (start_price, act_start_date, end_price, act_end_date)
     """
@@ -180,39 +235,36 @@ def _get_range_prices(
         if cache_key in _RANGE_PRICE_CACHE:
             return _RANGE_PRICE_CACHE[cache_key]
 
-    # 1. 优先从本地磁盘持久化 K 线缓存直接读取 (无需网络交互，并行极速)
+    # 1. 优先从本地磁盘持久化 K 线缓存直接读取（同时检查 market_data 写入的 "4" 和 chanlun 写入的 "DAY"，择优取更新更全者）
     try:
         from easy_tdx.kline_cache import get_global_kline_disk_cache
         from easy_tdx.market_data import _get_market, Market
         disk_cache = get_global_kline_disk_cache()
         market = _get_market(code)
         cache_sym = f"SH_{code}" if (market == Market.SH and code.startswith("00")) else code
-        df = disk_cache.read_cached(cache_sym, "DAY", "QFQ")
-        if df is not None and not df.empty and "datetime" in df.columns:
-            sub_start = df[df["datetime"] >= clean_sd]
-            if not sub_start.empty:
-                start_row = sub_start.iloc[0]
-                start_price = float(start_row["close"])
-                act_sd = str(start_row["datetime"])[:10]
 
-                if clean_ed:
-                    sub_end = df[df["datetime"] <= clean_ed]
-                    if not sub_end.empty:
-                        end_row = sub_end.iloc[-1]
-                        end_price = float(end_row["close"])
-                        act_ed = str(end_row["datetime"])[:10]
-                    else:
-                        end_price = None
-                        act_ed = None
-                else:
-                    end_row = df.iloc[-1]
-                    end_price = float(end_row["close"])
-                    act_ed = str(end_row["datetime"])[:10]
+        best_res: Optional[Tuple[float, str, Optional[float], Optional[str]]] = None
+        for p_key in ("4", "DAY"):
+            df = disk_cache.read_cached(cache_sym, p_key, "QFQ")
+            cand = _extract_range_from_df(df, clean_sd, clean_ed)
+            if cand is None:
+                continue
+            if best_res is None:
+                best_res = cand
+            else:
+                # 优先选择截止日期更新、或区间覆盖更完整的结果
+                c_ed = cand[3] or ""
+                b_ed = best_res[3] or ""
+                if c_ed > b_ed or (c_ed == b_ed and (cand[1] or "") < (best_res[1] or "")):
+                    best_res = cand
+            # 若已精准覆盖到截至日（或无截至日且最新已到今日附近），无需再读另一份
+            if best_res and best_res[2] and best_res[3] and (not clean_ed or best_res[3] >= clean_ed):
+                break
 
-                res = (start_price, act_sd, end_price, act_ed)
-                with _RANGE_CACHE_LOCK:
-                    _RANGE_PRICE_CACHE[cache_key] = res
-                return res
+        if best_res is not None:
+            with _RANGE_CACHE_LOCK:
+                _RANGE_PRICE_CACHE[cache_key] = best_res
+            return best_res
     except Exception as ex:
         logger.debug(f"disk_cache lookup failed for {code}: {ex}")
 
@@ -223,11 +275,9 @@ def _get_range_prices(
             avail_dates = sorted(snap_map.keys())
             target_sd = None
             for d in avail_dates:
-                if d >= clean_sd:
+                if d >= clean_sd and (not clean_ed or d <= clean_ed):
                     target_sd = d
                     break
-            if not target_sd and avail_dates:
-                target_sd = avail_dates[-1]
 
             sp = snap_map.get(target_sd, {}).get(code) if target_sd else None
             act_sd = target_sd if sp else None
@@ -237,14 +287,16 @@ def _get_range_prices(
             if clean_ed:
                 target_ed = None
                 for d in reversed(avail_dates):
-                    if d <= clean_ed:
+                    if d <= clean_ed and (not target_sd or d >= target_sd):
                         target_ed = d
                         break
                 if target_ed:
                     ep = snap_map.get(target_ed, {}).get(code)
                     act_ed = target_ed if ep else None
 
-            if sp:
+            # 严防跨日区间仅命中同一天快照导致 sp == ep 产生大面积虚假 0.00% 涨跌幅
+            is_multi_day_range = bool(clean_ed and clean_sd < clean_ed)
+            if sp and act_sd and (not is_multi_day_range or (act_ed and act_ed > act_sd)):
                 res = (sp, act_sd, ep, act_ed)
                 with _RANGE_CACHE_LOCK:
                     _RANGE_PRICE_CACHE[cache_key] = res
@@ -257,31 +309,11 @@ def _get_range_prices(
         try:
             from easy_tdx.market_data import fetch_security_kline
             df = fetch_security_kline(code, count=300, period="DAY")
-            if df is not None and not df.empty and "datetime" in df.columns:
-                sub_start = df[df["datetime"] >= clean_sd]
-                if not sub_start.empty:
-                    start_row = sub_start.iloc[0]
-                    start_price = float(start_row["close"])
-                    act_sd = str(start_row["datetime"])[:10]
-
-                    if clean_ed:
-                        sub_end = df[df["datetime"] <= clean_ed]
-                        if not sub_end.empty:
-                            end_row = sub_end.iloc[-1]
-                            end_price = float(end_row["close"])
-                            act_ed = str(end_row["datetime"])[:10]
-                        else:
-                            end_price = None
-                            act_ed = None
-                    else:
-                        end_row = df.iloc[-1]
-                        end_price = float(end_row["close"])
-                        act_ed = str(end_row["datetime"])[:10]
-
-                    res = (start_price, act_sd, end_price, act_ed)
-                    with _RANGE_CACHE_LOCK:
-                        _RANGE_PRICE_CACHE[cache_key] = res
-                    return res
+            res = _extract_range_from_df(df, clean_sd, clean_ed)
+            if res is not None:
+                with _RANGE_CACHE_LOCK:
+                    _RANGE_PRICE_CACHE[cache_key] = res
+                return res
         except Exception as ex:
             logger.debug(f"fetch_security_kline network failed for {code}: {ex}")
 
@@ -455,6 +487,10 @@ def get_signal_dashboard(
         if start_date and str(start_date).strip():
             clean_sd = str(start_date).strip()[:10]
             clean_ed = str(end_date).strip()[:10] if (end_date and str(end_date).strip()) else ""
+            if force_ref:
+                with _RANGE_CACHE_LOCK:
+                    for k in [ck for ck in _RANGE_PRICE_CACHE if ck[1] == clean_sd and ck[2] == clean_ed]:
+                        _RANGE_PRICE_CACHE.pop(k, None)
             from concurrent.futures import ThreadPoolExecutor
 
             allow_net = len(filtered) <= 200

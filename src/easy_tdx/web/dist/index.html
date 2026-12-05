@@ -18561,9 +18561,15 @@
                 }
             });
 
-            const upRate = total > 0 ? ((upCount / total) * 100).toFixed(1) : '0.0';
-            const downRate = total > 0 ? ((downCount / total) * 100).toFixed(1) : '0.0';
+            const denom = validReturnCount > 0 ? validReturnCount : total;
+            const upRate = denom > 0 ? ((upCount / denom) * 100).toFixed(1) : '0.0';
+            const downRate = denom > 0 ? ((downCount / denom) * 100).toFixed(1) : '0.0';
 
+            if (totalEl) {
+                totalEl.title = (validReturnCount < total)
+                    ? `共 ${total} 只标的，其中 ${validReturnCount} 只存在有效区间涨跌幅`
+                    : `共 ${total} 只标的`;
+            }
             if (upEl) {
                 upEl.innerHTML = `${upCount} <span class="text-xs text-rose-500 font-normal">(${upRate}%)</span>`;
             }
@@ -18643,6 +18649,7 @@
             }
 
             _rangeStatFilteredRows = filtered;
+            updateRangeStatKPIs(filtered);
             if (resetPage) {
                 rsCurrentPage = 1;
             }
