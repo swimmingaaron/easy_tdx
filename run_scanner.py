@@ -2,13 +2,82 @@
 # -*- coding: utf-8 -*-
 """全市场多策略多线程并发选股执行脚本 (run_scanner.py)
 
-功能特性：
-1. 交互式菜单：按序号快速选择战略（策略）、周期、选股范围（支持直接回车默认运行）；
-2. 推荐模式：缠论三级联共振 (chanlun_resonance) 与 缠论二级共振 (chanlun_dual_resonance)；
-3. 多线程并发：支持动态指定线程数 (默认程序自适应判断当前系统CPU最大线程数)；
-4. 缓存加速：从通达信行情服务器拉取数据并自动持久化保存在本地 cache 中，二次运行秒级复用；
-5. 结果导出：自动在终端格式化输出命中列表，并生成 CSV 和 JSON 结果报表；
-6. 命令行支持：支持非交互式 CLI 参数快速启动。
+================================================================================
+一、功能特性
+================================================================================
+1. 交互式菜单：直接运行 `python run_scanner.py`，按序号快速选择策略、周期、时间窗口与股票池；
+2. 缠论共振选股：内置缠论三级联共振 (`chanlun_resonance`)、缠论二级共振 (`chanlun_dual_resonance`)
+   及 48 大量化选股策略；
+3. 多线程并发：支持 `-w` 指定线程数（默认自适应当前 CPU 最大线程数），支持 `Ctrl+C` 优雅中断；
+4. 本地持久化缓存：自动拉取通达信实时行情并写入本地 K 线缓存与 `data/screener_cache/`，
+   与 Web 端 48 大策略选股页面无缝共享；
+5. 多格式结果输出：终端彩色表格展示 + 自动导出 CSV / JSON 报表到 `output/` 目录；
+6. 企业微信缠论K线推送：支持 `--send-wecom` 将命中标的自动绘制《月·周·日》《周·日·30F》
+   《日·30F·5F》三重区间套立体长卷并发送至企业微信群（需在 `.env` 配置 `WECHAT_WEBHOOK_URL`）。
+
+================================================================================
+二、常用命令示例
+================================================================================
+1) 交互式向导模式（新手推荐）:
+   python run_scanner.py
+
+2) 全市场筛选【日·30F·5F】5F 周期 3买 并推送缠论K线图至企业微信:
+   python run_scanner.py -s chanlun_resonance -p DAY_30F_5F_3BUY -t 2 -u all -w 16 --refresh --send-wecom --no-interactive
+
+3) 核心股池快速筛选 5F 3买（限制最多推送前 10 只）:
+   python run_scanner.py -s chanlun_resonance -p DAY_30F_5F_3BUY -t 2 -u core --send-wecom --wecom-limit 10 --no-interactive
+
+4) 全市场筛选【月·周·日】日线 3买 / 【周·日·30F】30F 3买 / 【季·月·周】周线 3买:
+   python run_scanner.py -s chanlun_resonance -p MONTH_WEEK_DAY_3BUY -u all -w 16 --refresh --no-interactive
+   python run_scanner.py -s chanlun_resonance -p WEEK_DAY_30F_3BUY   -u all -w 16 --refresh --no-interactive
+   python run_scanner.py -s chanlun_resonance -p SEASON_MONTH_WEEK_3BUY -u all -w 16 --refresh --no-interactive
+
+5) 指定行业板块或自选个股代码列表扫描:
+   python run_scanner.py -s chanlun_resonance -p DAY_30F_5F_3BUY -u 半导体 --no-interactive
+   python run_scanner.py -s chanlun_resonance -p MONTH_WEEK_DAY_3BUY -u 881319 --no-interactive
+   python run_scanner.py -s chanlun_resonance -p DAY_30F_5F_3BUY -u 000001,600519,300750 --no-interactive
+
+6) 按具体日期或时间跨度回溯信号:
+   python run_scanner.py -s chanlun_resonance -p MONTH_WEEK_DAY_3BUY -t 1w -u hs300 --no-interactive
+   python run_scanner.py -s chanlun_resonance -p MONTH_WEEK_DAY_3BUY -t 2026-11-20 -u all --no-interactive
+
+7) 主动同步最新发行/上市新股到全市场股票池 (data/ashares_universe.json):
+   python run_scanner.py --sync-ipo
+
+================================================================================
+三、参数说明速查
+================================================================================
+-s, --strategy       策略名称（默认: chanlun_resonance）
+                     常用: chanlun_resonance / chanlun_dual_resonance / chanlun_strategy / mainline_capital_chanlun 等
+-p, --period         分析周期或序号（对 chanlun_resonance 支持 1~9 快捷序号）:
+                       1 = MONTH_WEEK_DAY_2BUY    (月·周·日 共振 · 日线 2买)
+                       2 = MONTH_WEEK_DAY_3BUY    (月·周·日 共振 · 日线 3买)
+                       3 = SEASON_MONTH_WEEK_2BUY (季·月·周 共振 · 周线 2买)
+                       4 = SEASON_MONTH_WEEK_3BUY (季·月·周 共振 · 周线 3买)
+                       5 = WEEK_DAY_30F_2BUY      (周·日·30F 共振 · 30F 2买)
+                       6 = WEEK_DAY_30F_3BUY      (周·日·30F 共振 · 30F 3买)
+                       7 = DAY_30F_5F_2BUY        (日·30F·5F 共振 · 5F 2买)
+                       8 = DAY_30F_5F_3BUY        (日·30F·5F 共振 · 5F 3买)
+                       9 = ALL_CASCADE            (全级别三级联共振)
+-t, --time           信号回溯时效（默认: 1m / 22交易日）
+                     支持: 纯数字天数(如 2、5、22) / 缩写(1w, 2w, 1m, 2m, 3m, 6m, 1y) / 起始日期(YYYY-MM-DD)
+-u, --universe       选股范围（默认: all）
+                     支持: all(全市场5200+) / core(核心池) / hs300 / zz500 / zz1000 /
+                           行业名称或88xxxx板块代码(如 半导体、881319) / 逗号分隔个股代码(如 000001,600519)
+-w, --workers        并发线程数（默认: 当前 CPU 逻辑核心数）
+--refresh            忽略缓存，强制从通达信服务器拉取最新行情
+--send-wecom         命中标的自动生成缠论三重区间套 K 线图并推送至企业微信
+--wecom-limit N      单次企业微信最大推送标的数（默认: 20；设为 0 表示不限制）
+--sync-ipo           扫描并扩容最新上市 A 股到 data/ashares_universe.json 后退出
+--no-interactive     禁用交互式菜单，纯命令行模式（适合 crontab / auto_scanner.sh 定时任务）
+
+================================================================================
+四、输出文件位置
+================================================================================
+- CSV 报表 : output/scanner_<strategy>_<universe>_<period>_<YYYYMMDD>.csv
+- JSON 报表: output/scanner_<strategy>_<universe>_<period>_<YYYYMMDD>.json
+- 系统缓存 : data/screener_cache/（供 Web 端 48 大策略选股页面直接秒级复用）
+- 微信长卷 : output/watchlist_chanlun_charts/chanlun_<code>_triple.jpg
 """
 
 from __future__ import annotations
@@ -136,6 +205,8 @@ def display_period_menu(strategy_name: str) -> str:
             ("SEASON_MONTH_WEEK_3BUY", "季月周 共振 (周线 3买)", "季月大趋势多头共振，筛选周线上出现3买确认的标的"),
             ("WEEK_DAY_30F_2BUY", "周日30F 共振 (30F 2买)", "周日趋势多头共振，筛选30分钟级别上出现2买的精准进场标的"),
             ("WEEK_DAY_30F_3BUY", "周日30F 共振 (30F 3买)", "周日趋势多头共振，筛选30分钟级别上出现3买确认的标的"),
+            ("DAY_30F_5F_2BUY", "日30F5F 共振 (5F 2买)", "日30F趋势多头共振，筛选5分钟级别上出现2买确认的标的"),
+            ("DAY_30F_5F_3BUY", "日30F5F 共振 (5F 3买)", "日30F趋势多头共振，筛选5分钟级别上出现3买确认的标的"),
             ("ALL_CASCADE", "全级别三级联共振 (月周日+周日30M+日30M5F)", "全级别大买严苛共振，要求月周日、周日30M、日30M5F全部满足"),
         ]
         for seq, (p_code, p_name, p_desc) in enumerate(periods, 1):
@@ -190,6 +261,8 @@ def display_period_menu(strategy_name: str) -> str:
             ("SEASON_MONTH_WEEK_3BUY", "季月周 共振 (周线 3买)", "季月大买多头趋势共振 + 周线 3买"),
             ("WEEK_DAY_30F_2BUY", "周日30F 共振 (30F 2买)", "周日大买多头趋势共振 + 30F 2买"),
             ("WEEK_DAY_30F_3BUY", "周日30F 共振 (30F 3买)", "周日大买多头趋势共振 + 30F 3买"),
+            ("DAY_30F_5F_2BUY", "日30F5F 共振 (5F 2买)", "日30F大买多头趋势共振 + 5F 2买"),
+            ("DAY_30F_5F_3BUY", "日30F5F 共振 (5F 3买)", "日30F大买多头趋势共振 + 5F 3买"),
             ("DAY_30F_5F", "日 30F 5F 区间套", "日线大买+30F中枢承接+5M 2买"),
             ("ALL_CASCADE", "全级别三级联共振 (月周日+周日30M+日30M5F)", "月周日大买+周日30M大买+日30M5F大买+5M2买"),
             ("30F_5F_1F", "30F 5F 1F 区间套", "超短日内高频 T+0 买卖点联动"),
@@ -639,16 +712,62 @@ def export_results(
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="easy_tdx 全市场多策略多线程并发选股执行工具")
-    parser.add_argument("-s", "--strategy", type=str, default="", help="选股策略名称（默认: chanlun_resonance 缠论共振策略 / 可选 chanlun_dual_resonance 缠论二级共振策略等）")
-    parser.add_argument("-p", "--period", type=str, default="", help="分析周期（默认: MONTH_WEEK_DAY_2BUY 月周日2买共振 / 可选 1-7序号, MONTH_WEEK_DAY_3BUY, SEASON_MONTH_WEEK_2BUY, SEASON_MONTH_WEEK_3BUY, WEEK_DAY_30F_2BUY, WEEK_DAY_30F_3BUY, ALL_CASCADE 等）")
-    parser.add_argument("-t", "--time", "--lookback", dest="time_param", type=str, default="", help="信号回溯时间范围：支持天数(如 22)、时间跨度(如 1m, 1w, 2m, 3m) 或具体起始日期(如 2026-09-24)（默认: 1m / 22交易日，即约一月前）")
-    parser.add_argument("-u", "--universe", type=str, default="", help="选股范围：all/core/hs300/zz500/zz1000/行业板块(如 半导体、酿酒、881319)/股票代码列表（默认: all）")
+    usage_epilog = """\
+缠论三级联共振 (-s chanlun_resonance) 周期预设与快捷序号 (-p):
+  1 | MONTH_WEEK_DAY_2BUY     月·周·日 共振 (日线 2买)
+  2 | MONTH_WEEK_DAY_3BUY     月·周·日 共振 (日线 3买，默认)
+  3 | SEASON_MONTH_WEEK_2BUY  季·月·周 共振 (周线 2买)
+  4 | SEASON_MONTH_WEEK_3BUY  季·月·周 共振 (周线 3买)
+  5 | WEEK_DAY_30F_2BUY       周·日·30F 共振 (30F 2买)
+  6 | WEEK_DAY_30F_3BUY       周·日·30F 共振 (30F 3买)
+  7 | DAY_30F_5F_2BUY         日·30F·5F 共振 (5F 2买)
+  8 | DAY_30F_5F_3BUY         日·30F·5F 共振 (5F 3买)
+  9 | ALL_CASCADE             全级别三级联共振
+
+常用示例:
+  1. 交互式向导模式 (默认直接启动菜单):
+     python run_scanner.py
+
+  2. 全市场筛选 日·30F·5F (5F 3买) 并推送缠论K线图到企业微信:
+     python run_scanner.py -s chanlun_resonance -p DAY_30F_5F_3BUY -t 2 -u all -w 16 --refresh --send-wecom --no-interactive
+
+  3. 核心池快速筛选 5F 3买 (最多推 10 只):
+     python run_scanner.py -s chanlun_resonance -p 8 -t 2 -u core --send-wecom --wecom-limit 10 --no-interactive
+
+  4. 全市场筛选 30F 3买 / 日线 3买 / 周线 3买 (仅导出报表不发微信):
+     python run_scanner.py -s chanlun_resonance -p WEEK_DAY_30F_3BUY -u all -w 16 --refresh --no-interactive
+     python run_scanner.py -s chanlun_resonance -p MONTH_WEEK_DAY_3BUY -u all -w 16 --refresh --no-interactive
+     python run_scanner.py -s chanlun_resonance -p SEASON_MONTH_WEEK_3BUY -u all -w 16 --refresh --no-interactive
+
+  5. 指定行业板块或自定义个股代码列表:
+     python run_scanner.py -s chanlun_resonance -p DAY_30F_5F_3BUY -u 半导体 --no-interactive
+     python run_scanner.py -s chanlun_resonance -p DAY_30F_5F_3BUY -u 000001,600519,300750 --no-interactive
+
+  6. 同步最新上市新股到全市场股票池:
+     python run_scanner.py --sync-ipo
+
+环境依赖与输出位置:
+  - 企业微信推送需在项目根目录 .env 中配置: WECHAT_WEBHOOK_URL=https://qyapi.weixin.qq.com/...
+  - 导出报表: output/scanner_<strategy>_<universe>_<period>_<YYYYMMDD>.{csv,json}
+  - Web 复用缓存: data/screener_cache/
+"""
+    parser = argparse.ArgumentParser(
+        prog="run_scanner.py",
+        description="easy_tdx 全市场多策略多线程并发选股执行工具（支持缠论多周期共振、报表导出与企业微信K线推送）",
+        epilog=usage_epilog,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    parser.add_argument("-s", "--strategy", type=str, default="", help="选股策略名称（默认: chanlun_resonance 缠论共振策略；可选 chanlun_dual_resonance、chanlun_strategy 等）")
+    parser.add_argument("-p", "--period", type=str, default="", help="分析周期或序号（支持 1-9 序号或 MONTH_WEEK_DAY_3BUY / WEEK_DAY_30F_3BUY / DAY_30F_5F_3BUY / SEASON_MONTH_WEEK_3BUY / ALL_CASCADE）")
+    parser.add_argument("-t", "--time", "--lookback", dest="time_param", type=str, default="", help="信号回溯时间范围：天数(如 2、5、22)、缩写(1w/2w/1m/2m/3m/6m/1y)或起始日期(YYYY-MM-DD)，默认 1m")
+    parser.add_argument("-u", "--universe", type=str, default="", help="选股范围：all / core / hs300 / zz500 / zz1000 / 行业名或88xxxx板块码 / 逗号分隔个股代码（默认: all）")
     cpu_threads = max(1, os.cpu_count() or 4)
     parser.add_argument("-w", "--workers", type=int, default=0, help=f"并发线程数（默认: 当前CPU最大线程数 {cpu_threads}）")
-    parser.add_argument("--refresh", action="store_true", help="强制从行情服务器穿透下载全量数据")
-    parser.add_argument("--sync-ipo", "--sync-new-stocks", dest="sync_ipo", action="store_true", help="主动扫描通达信行情，自动扩容最新发行/上市的新股到全市场股票池 (data/ashares_universe.json)")
-    parser.add_argument("--no-interactive", action="store_true", help="禁用交互式菜单，完全依靠命令行参数执行")
+    parser.add_argument("--refresh", action="store_true", help="强制忽略缓存，从通达信行情服务器穿透下载最新数据")
+    parser.add_argument("--sync-ipo", "--sync-new-stocks", dest="sync_ipo", action="store_true", help="主动扫描通达信行情，自动扩容最新上市新股到 data/ashares_universe.json 后退出")
+    parser.add_argument("--send-wecom", action="store_true", help="将命中标的自动生成缠论三重区间套 K 线长卷并推送至企业微信")
+    parser.add_argument("--wecom-limit", type=int, default=20, help="单次推送企业微信的最大标的数（默认: 20，0 表示不限制）")
+    parser.add_argument("--no-interactive", action="store_true", help="禁用交互式菜单，纯命令行参数执行（适合 crontab / auto_scanner.sh）")
 
     args = parser.parse_args()
 
@@ -702,7 +821,9 @@ def main() -> None:
                     "4": "SEASON_MONTH_WEEK_3BUY",
                     "5": "WEEK_DAY_30F_2BUY",
                     "6": "WEEK_DAY_30F_3BUY",
-                    "7": "ALL_CASCADE",
+                    "7": "DAY_30F_5F_2BUY",
+                    "8": "DAY_30F_5F_3BUY",
+                    "9": "ALL_CASCADE",
                 }
                 period = seq_map.get(raw_p, raw_p)
             else:
@@ -822,6 +943,39 @@ def main() -> None:
         print(f"   CSV 报表 : {_colored(str(csv_p), Colors.GREEN)}")
     print(f"   JSON 数据: {_colored(str(json_p), Colors.GREEN)}")
     print(f"   磁盘缓存 : {_colored('data/screener_cache/ (48 大策略选股系统已可直接秒级复用)', Colors.YELLOW)}\n")
+
+    # 若指定 --send-wecom，则自动将命中的标的生成缠论三重区间套 K 线图并推送到企业微信
+    if getattr(args, "send_wecom", False):
+        if not results:
+            print(_colored("[i] 本次选股命中 0 只标的，跳过企业微信缠论K线推送。", Colors.YELLOW))
+        else:
+            try:
+                from send_watchlist_chanlun_wecom import push_watchlist_chanlun
+                wecom_lim = args.wecom_limit if args.wecom_limit and args.wecom_limit > 0 else None
+                stocks_payload = [
+                    {
+                        "code": str(r.get("code") or r.get("symbol") or "").strip(),
+                        "name": str(r.get("name") or "").strip(),
+                        "signal_desc": str(r.get("signal_desc") or r.get("chan_tag") or period).strip(),
+                        "signal_date": str(r.get("signal_date") or "").strip(),
+                    }
+                    for r in results
+                    if r.get("code") or r.get("symbol")
+                ]
+                push_title = f"🎯 缠论选股命中推送 [{period}]"
+                sub_note = f"策略: {strategy_name} | 范围: {universe_desc} | 共命中 {len(stocks_payload)} 只" + (
+                    f"（推送前 {wecom_lim} 只）" if (wecom_lim and len(stocks_payload) > wecom_lim) else ""
+                )
+                print(_colored(f"[+] 正在将命中标的缠论K线长卷推送至企业微信 ({len(stocks_payload)} 只)...", Colors.BOLD + Colors.CYAN))
+                sent = push_watchlist_chanlun(
+                    stocks_override=stocks_payload,
+                    title=push_title,
+                    subtitle_note=sub_note,
+                    limit=wecom_lim,
+                )
+                print(_colored(f"[+] 企业微信缠论K线推送完成: 成功 {sent} 张长卷。", Colors.BOLD + Colors.GREEN))
+            except Exception as ex_wc:
+                print(_colored(f"[!] 企业微信缠论K线推送异常: {ex_wc}", Colors.RED))
 
 
 if __name__ == "__main__":

@@ -224,8 +224,11 @@ def push_watchlist_chanlun(
     webhook_url: str | None = None,
     periods: str | None = None,
     limit: int | None = None,
-) -> None:
-    """核心逻辑：遍历自选股生成包含三重区间套《月·周·日》、《周·日·30F》、《日·30F·5F》的高清立体走势长卷并推送至企业微信。"""
+    stocks_override: list[dict[str, Any]] | None = None,
+    title: str | None = None,
+    subtitle_note: str | None = None,
+) -> int:
+    """核心逻辑：遍历标的列表生成包含三重区间套《月·周·日》、《周·日·30F》、《日·30F·5F》的高清立体走势长卷并推送至企业微信。"""
     from chanlun_resonance_kline import analyze_and_plot_resonance
 
     webhook = webhook_url or load_env_webhook()
@@ -235,11 +238,14 @@ def push_watchlist_chanlun(
         )
         sys.exit(1)
 
-    wl_file = watchlist_path or (PROJECT_ROOT / "watchlist.json")
-    stocks = load_watchlist(wl_file)
+    if stocks_override is not None:
+        stocks = [dict(x) for x in stocks_override if x and (x.get("code") or x.get("symbol"))]
+    else:
+        wl_file = watchlist_path or (PROJECT_ROOT / "watchlist.json")
+        stocks = load_watchlist(wl_file)
     if not stocks:
-        logger.warning("自选股列表为空，取消发送。")
-        return
+        logger.warning("待推送标的列表为空，取消发送。")
+        return 0
 
     if limit and limit > 0:
         stocks = stocks[:limit]
@@ -248,12 +254,15 @@ def push_watchlist_chanlun(
     out_dir.mkdir(parents=True, exist_ok=True)
 
     now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    logger.info(f"开始执行自选股缠论K线推送，共 {len(stocks)} 只标的，当前时间: {now_str}")
+    push_title = title or "📈 自选股缠论多周期立体走势监测 (三重区间套)"
+    logger.info(f"开始执行缠论K线微信推送 [{push_title}]，共 {len(stocks)} 只标的，当前时间: {now_str}")
 
     # 1. 推送一次汇总报头
+    note_line = f"> **筛选说明**: <font color=\"warning\">{subtitle_note}</font>\n" if subtitle_note else ""
     header_md = (
-        f"### 📈 自选股缠论多周期立体走势监测 (三重区间套)\n"
+        f"### {push_title}\n"
         f"> **监测时间**: <font color=\"comment\">{now_str}</font>\n"
+        f"{note_line}"
         f"> **🪐 超长线**: <font color=\"info\">月线 · 周线 · 日线 (宏观大势定乾坤)</font>\n"
         f"> **🔭 中长线**: <font color=\"info\">周线 · 日线 · 30F (主升波段寻中枢)</font>\n"
         f"> **🔬 微操盘**: <font color=\"info\">日线 · 30F · 5F (微观拐点抓买卖)</font>\n"
@@ -266,8 +275,10 @@ def push_watchlist_chanlun(
     success_count = 0
 
     for idx, item in enumerate(stocks, 1):
-        code = str(item.get("code", "")).strip().zfill(6)
-        name = str(item.get("name", "")).strip() or code
+        code = str(item.get("code") or item.get("symbol") or "").strip().zfill(6)
+        name = str(item.get("name") or "").strip() or code
+        extra_signal = str(item.get("signal_desc") or item.get("chan_tag") or "").strip()
+        extra_date = str(item.get("signal_date") or "").strip()
         if not code or len(code) != 6:
             continue
 
@@ -372,9 +383,15 @@ def push_watchlist_chanlun(
                 else:
                     res_summary = "多周期中枢震荡整理中"
 
+            sig_line = ""
+            if extra_signal:
+                dt_tag = f" ({extra_date})" if extra_date else ""
+                sig_line = f"> 🔥 **选股命中**: <font color=\"warning\">{extra_signal}{dt_tag}</font>\n"
+
             stock_md = (
                 f"### 📊 【{name} ({code})】缠论三重区间套立体走势\n"
                 f"> **最新现价**: <font color=\"comment\">{price_str}</font>\n"
+                f"{sig_line}"
                 f"> ───────────────\n"
                 f"> 🪐 **超长线 [月线·周线·日线]**:\n"
                 f"> • 🟣 **月线**: {state_month}\n"
@@ -414,12 +431,16 @@ def push_watchlist_chanlun(
             logger.error(f"处理 {name} ({code}) 失败: {e}")
             time.sleep(1.0)
 
-    logger.info(f"自选股缠论三重区间套推送完成，成功发送 {success_count}/{len(stocks)} 张长卷。")
+    logger.info(f"缠论三重区间套推送完成，成功发送 {success_count}/{len(stocks)} 张长卷。")
+    return success_count
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="自选股缠论三重区间套走势长卷推送企业微信工具")
+    parser = argparse.ArgumentParser(description="自选股/选股结果缠论三重区间套走势长卷推送企业微信工具")
     parser.add_argument("--watchlist", "-w", type=str, default=None, help="watchlist.json 路径")
+    parser.add_argument("--scan-json", type=str, default=None, help="从 run_scanner.py 导出的 JSON 结果文件读取命中标的")
+    parser.add_argument("--codes", type=str, default=None, help="逗号分隔的股票代码列表（如 000001,600519）")
+    parser.add_argument("--title", type=str, default=None, help="自定义微信推送标题")
     parser.add_argument("--webhook", type=str, default=None, help="企业微信 Webhook 地址")
     parser.add_argument(
         "--periods", "-p",
@@ -435,12 +456,39 @@ def main() -> None:
     )
     args = parser.parse_args()
 
+    stocks_override = None
+    if args.scan_json:
+        sp = Path(args.scan_json)
+        if sp.is_file():
+            raw = json.loads(sp.read_text(encoding="utf-8"))
+            matches = raw.get("matches") if isinstance(raw, dict) else raw
+            if isinstance(matches, list):
+                stocks_override = [
+                    {
+                        "code": str(m.get("code") or m.get("symbol") or "").strip(),
+                        "name": str(m.get("name") or "").strip(),
+                        "signal_desc": str(m.get("signal_desc") or m.get("chan_tag") or "").strip(),
+                        "signal_date": str(m.get("signal_date") or "").strip(),
+                    }
+                    for m in matches
+                    if isinstance(m, dict) and (m.get("code") or m.get("symbol"))
+                ]
+    elif args.codes:
+        from easy_tdx.stock_lookup import get_stock_name
+        stocks_override = [
+            {"code": c.strip().zfill(6), "name": get_stock_name(c.strip().zfill(6)) or c.strip().zfill(6)}
+            for c in args.codes.split(",")
+            if c.strip()
+        ]
+
     wl_path = Path(args.watchlist) if args.watchlist else None
     push_watchlist_chanlun(
         watchlist_path=wl_path,
         webhook_url=args.webhook,
         periods=args.periods,
         limit=args.limit,
+        stocks_override=stocks_override,
+        title=args.title,
     )
 
 

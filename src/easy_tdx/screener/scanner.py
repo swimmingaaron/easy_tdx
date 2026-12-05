@@ -512,6 +512,26 @@ CHANLUN_PERIOD_PRESETS: dict[str, dict[str, Any]] = {
         "label": "周 日 30F (3买)",
         "desc": "周日30F共振 (周日大买多头趋势共振 + 30F 3买)",
     },
+    "DAY_30F_5F_2BUY": {
+        "key": "DAY_30F_5F_2BUY",
+        "periods": ["DAY", "30F", "5F"],
+        "high_p": "DAY",
+        "high_period": "DAY",
+        "high_name": "日线",
+        "kline_period": "5M",
+        "label": "日 30F 5F (5F 2买)",
+        "desc": "日30F5F共振 (日30F多头趋势共振 + 5F 2买)",
+    },
+    "DAY_30F_5F_3BUY": {
+        "key": "DAY_30F_5F_3BUY",
+        "periods": ["DAY", "30F", "5F"],
+        "high_p": "DAY",
+        "high_period": "DAY",
+        "high_name": "日线",
+        "kline_period": "5M",
+        "label": "日 30F 5F (5F 3买)",
+        "desc": "日30F5F共振 (日30F多头趋势共振 + 5F 3买)",
+    },
     "SEASON_MONTH_WEEK": {
         "key": "SEASON_MONTH_WEEK",
         "periods": ["SEASON", "MONTH", "WEEK"],
@@ -636,6 +656,10 @@ def parse_chanlun_screener_preset(raw_period: str | None) -> dict[str, Any]:
         return CHANLUN_PERIOD_PRESETS["WEEK_DAY_30F_2BUY"]
     if "WEEK_DAY_30F_3BUY" in clean or (("WEEK" in clean and "DAY" in clean and "30F" in clean) and ("3BUY" in clean or "3买" in raw_str)):
         return CHANLUN_PERIOD_PRESETS["WEEK_DAY_30F_3BUY"]
+    if "DAY_30F_5F_2BUY" in clean or (("DAY" in clean and "30F" in clean and "5F" in clean) and ("2BUY" in clean or "2买" in raw_str)):
+        return CHANLUN_PERIOD_PRESETS["DAY_30F_5F_2BUY"]
+    if "DAY_30F_5F_3BUY" in clean or (("DAY" in clean and "30F" in clean and "5F" in clean) and ("3BUY" in clean or "3买" in raw_str)):
+        return CHANLUN_PERIOD_PRESETS["DAY_30F_5F_3BUY"]
 
     # 2. 季 月 周 (未指定具体 2/3 买)
     if "SEASON_MONTH_WEEK" in clean or ("SEASON" in clean and "MONTH" in clean and "WEEK" in clean) or ("季" in raw_str and "月" in raw_str and "周" in raw_str) or clean in ("SEASON", "SEASONAL", "S"):
@@ -692,6 +716,9 @@ def _evaluate_stock_for_strategy(
         elif "SEASON" in raw_p or "季" in str(period):
             res_mode = "SEASON_MONTH_WEEK"
             eval_period = "WEEK"
+        elif ("5F" in raw_p or "5M" in raw_p or "5分" in str(period)) and ("DAY" in raw_p or "30F" in raw_p or "日" in str(period) or raw_p in ("5F", "5M")):
+            res_mode = "DAY_30F_5F"
+            eval_period = "5M"
         elif ("30F" in raw_p or "30M" in raw_p or "30分" in str(period)) and ("WEEK" in raw_p or "周" in str(period) or raw_p in ("30F", "30M")):
             res_mode = "WEEK_DAY_30F"
             eval_period = "30M"
@@ -888,6 +915,56 @@ def _evaluate_stock_for_strategy(
                 buy_name = "2买" if ("2BUY" in str(target_m.get("type", "")).upper() or "2买" in str(target_m.get("label", ""))) else "3买"
                 chan_tag = f"[周日30F共振]周日大买·30F{buy_name}"
 
+            elif res_mode == "DAY_30F_5F":
+                # -------------------------------------------------------------
+                # 3.5 日30F5F 共振：日线与30F趋势共振，筛选出5F分钟周期上出现2买/3买的标的
+                # -------------------------------------------------------------
+                if not is_3buy_target and _is_top_sell_downtrend(sym, "DAY", force_refresh=force_refresh):
+                    return None
+
+                res_d30f5 = analyze_multi_period_resonance(
+                    code=sym,
+                    periods=["DAY", "30F", "5F"],
+                    count=300,
+                    force_refresh=force_refresh,
+                    screener_mode=True,
+                )
+                if not res_d30f5:
+                    return None
+
+                high_mmds = [m for m in res_d30f5.get("unified_chart", {}).get("mmd_marks", []) if m.get("level") == "high"]
+                mid_mmds = [m for m in res_d30f5.get("unified_chart", {}).get("mmd_marks", []) if m.get("level") == "mid"]
+                low_mmds = [m for m in res_d30f5.get("unified_chart", {}).get("mmd_marks", []) if m.get("level") == "low"]
+
+                sum_d30f5 = res_d30f5.get("summary", {})
+                high_state = sum_d30f5.get("high_state", {})
+                mid_state = sum_d30f5.get("mid_state", {})
+
+                # 3买模式下免去大级别空头笔拦截，专注筛选精准5F 3买确认
+                if not is_3buy_target:
+                    if _safe_state_val(high_state, "is_bearish", False):
+                        return None
+                    if high_mmds and not high_mmds[-1].get("is_buy", False) and "3SELL" in str(high_mmds[-1].get("type", "")).upper():
+                        return None
+                    if _safe_state_val(mid_state, "is_bearish", False):
+                        return None
+                    if mid_mmds and not mid_mmds[-1].get("is_buy", False) and "3SELL" in str(mid_mmds[-1].get("type", "")).upper():
+                        return None
+
+                # 5F 上出现目标买点 (2买或3买)，且最新买卖点不能已被卖点破坏
+                all_f5_buys = [m for m in low_mmds if m.get("is_buy", False)]
+                if not all_f5_buys:
+                    return None
+                latest_f5_buy = all_f5_buys[-1]
+                if not any(k in str(latest_f5_buy.get("type", "")).upper() or k in str(latest_f5_buy.get("label", "")) for k in buy_match_keys):
+                    return None
+                if low_mmds and not low_mmds[-1].get("is_buy", False):
+                    return None
+
+                target_m = latest_f5_buy
+                buy_name = "2买" if ("2BUY" in str(target_m.get("type", "")).upper() or "2买" in str(target_m.get("label", ""))) else "3买"
+                chan_tag = f"[日30F5F共振]日30F多头·5F{buy_name}"
+
             else:
                 # -------------------------------------------------------------
                 # 4. 全级别三级联共振 (ALL_CASCADE 兼容模式)
@@ -1060,6 +1137,8 @@ def _evaluate_stock_for_strategy(
                 effective_lookback = max(8, (lookback_bars // 5 + 1)) if lookback_bars > 0 else 12
             elif res_mode == "WEEK_DAY_30F":
                 effective_lookback = (lookback_bars * 4) if lookback_bars > 0 else 60
+            elif res_mode == "DAY_30F_5F":
+                effective_lookback = min(240, max(24, lookback_bars * 48)) if lookback_bars > 0 else 96
             else:
                 effective_lookback = lookback_bars if lookback_bars > 0 else 22
 

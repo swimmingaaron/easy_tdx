@@ -25,13 +25,16 @@ if [ "$DAY_OF_WEEK" -gt 5 ]; then
     exit 0
 fi
 
-# 2. Python 解释器选择 (优先虚拟环境)
-if [ -f "$PROJECT_DIR/.venv/bin/python" ]; then
-    PYTHON_BIN="$PROJECT_DIR/.venv/bin/python"
-elif [ -f "$PROJECT_DIR/.venv/Scripts/python.exe" ]; then
-    PYTHON_BIN="$PROJECT_DIR/.venv/Scripts/python.exe"
-else
-    PYTHON_BIN=$(which python3)
+# 2. Python 解释器选择 (优先包含 matplotlib 的虚拟环境，兼容 macOS .venv 与 Ubuntu venv / 系统 python3)
+PYTHON_BIN=""
+for cand in "$PROJECT_DIR/.venv/bin/python" "$PROJECT_DIR/venv/bin/python" "$PROJECT_DIR/.venv/Scripts/python.exe"; do
+    if [ -f "$cand" ] && "$cand" -c "import matplotlib, pandas" >/dev/null 2>&1; then
+        PYTHON_BIN="$cand"
+        break
+    fi
+done
+if [ -z "$PYTHON_BIN" ]; then
+    PYTHON_BIN=$(command -v python3 || echo "/usr/bin/python3")
 fi
 
 mkdir -p "$PROJECT_DIR/output"
@@ -75,8 +78,53 @@ if [ "$FORCE_MODE" = "--watchlist" ]; then
     exit $EXIT_CODE
 
 # ==============================================================================
-# 分支 2: 09:25 / 11:30 / 14:30 / 15:00 全市场扫描 (30F / DAY / WEEK 的 3买 策略)
-# (命令行显式指定 --full-scan 等，或未传参时命中定时扫描窗口；不发送缠论K线图至微信)
+# 分支 1B: 命令行显式指定 --5f-scan / --5f-3buy 时：
+# 筛选 日·30F·5F 区间套中 5F 分钟周期 3买 标的，并自动生成缠论K线长卷推送至企业微信
+# 支持环境变量覆写：SCAN_UNIVERSE (默认 all)、SCAN_LOOKBACK (默认 2)、WECOM_LIMIT (默认 20)
+# ==============================================================================
+elif [ "$FORCE_MODE" = "--5f-scan" ] || [ "$FORCE_MODE" = "--5f-3buy" ] || [ "$FORCE_MODE" = "--5f-3buy-wecom" ]; then
+
+    SCAN_UNIVERSE="${SCAN_UNIVERSE:-all}"
+    SCAN_LOOKBACK="${SCAN_LOOKBACK:-2}"
+    WECOM_LIMIT="${WECOM_LIMIT:-20}"
+    LOG_FILE="$PROJECT_DIR/output/screener_5f_3buy_${LOG_DATE}.log"
+    echo "============================================================" >> "$LOG_FILE"
+    echo "【日·30F·5F (5F 3买) 选股扫描与微信K线推送启动】 $CURRENT_TIME" >> "$LOG_FILE"
+    echo "策略: chanlun_resonance (周期模式: DAY_30F_5F_3BUY 日30F5F共振 · 5F 3买)" >> "$LOG_FILE"
+    echo "参数: -s chanlun_resonance -p DAY_30F_5F_3BUY -t ${SCAN_LOOKBACK} -u ${SCAN_UNIVERSE} -w 16 --refresh --send-wecom --wecom-limit ${WECOM_LIMIT}" >> "$LOG_FILE"
+    echo "============================================================" >> "$LOG_FILE"
+
+    if command -v caffeinate >/dev/null 2>&1; then
+        caffeinate -i "$PYTHON_BIN" run_scanner.py \
+            -s chanlun_resonance \
+            -p DAY_30F_5F_3BUY \
+            -t "$SCAN_LOOKBACK" \
+            -u "$SCAN_UNIVERSE" \
+            -w 16 \
+            --refresh \
+            --send-wecom \
+            --wecom-limit "$WECOM_LIMIT" \
+            --no-interactive >> "$LOG_FILE" 2>&1
+    else
+        "$PYTHON_BIN" run_scanner.py \
+            -s chanlun_resonance \
+            -p DAY_30F_5F_3BUY \
+            -t "$SCAN_LOOKBACK" \
+            -u "$SCAN_UNIVERSE" \
+            -w 16 \
+            --refresh \
+            --send-wecom \
+            --wecom-limit "$WECOM_LIMIT" \
+            --no-interactive >> "$LOG_FILE" 2>&1
+    fi
+
+    EXIT_CODE=$?
+    echo "【日·30F·5F (5F 3买) 选股与微信推送完成】 $(date '+%Y-%m-%d %H:%M:%S') Exit Code: $EXIT_CODE" >> "$LOG_FILE"
+    exit $EXIT_CODE
+
+# ==============================================================================
+# 分支 2: 09:25 / 11:30 / 14:30 / 15:00 全市场扫描 (30F / DAY / WEEK / 5F 的 3买 策略)
+# (命令行显式指定 --full-scan 等，或未传参时命中定时扫描窗口)
 # ==============================================================================
 elif [ "$FORCE_MODE" = "--full-scan" ] || [ "$FORCE_MODE" = "--tri-scan" ] || \
      [ "$FORCE_MODE" = "--30f-scan" ] || [ "$FORCE_MODE" = "--day-scan" ] || [ "$FORCE_MODE" = "--week-scan" ] || \
@@ -209,6 +257,50 @@ elif [ "$FORCE_MODE" = "--full-scan" ] || [ "$FORCE_MODE" = "--tri-scan" ] || \
         echo "【全市场 周线(WEEK) 3买 选股完成】 $(date '+%Y-%m-%d %H:%M:%S') Exit Code: $EXIT_CODE_WEEK" >> "$LOG_FILE"
         if [ $EXIT_CODE_WEEK -ne 0 ]; then
             OVERALL_EXIT_CODE=$EXIT_CODE_WEEK
+        fi
+    fi
+
+    # --------------------------------------------------------------------------
+    # 任务 4: 全市场缠论 日·30F·5F (5F 3买) 选股 + 自动推送缠论K线至微信
+    # --------------------------------------------------------------------------
+    if [ "$FORCE_MODE" != "--30f-scan" ] && [ "$FORCE_MODE" != "--day-scan" ] && [ "$FORCE_MODE" != "--week-scan" ]; then
+        SCAN_LOOKBACK_5F="${SCAN_LOOKBACK:-2}"
+        WECOM_LIMIT_5F="${WECOM_LIMIT:-20}"
+        CURRENT_TIME_5F=$(date '+%Y-%m-%d %H:%M:%S')
+        echo "============================================================" >> "$LOG_FILE"
+        echo "【${SCAN_TAG} 全市场 日·30F·5F (5F 3买) 选股扫描及微信K线推送启动】 $CURRENT_TIME_5F" >> "$LOG_FILE"
+        echo "策略: chanlun_resonance (周期模式: DAY_30F_5F_3BUY 日30F5F共振 · 5F 3买 + 企业微信K线推送)" >> "$LOG_FILE"
+        echo "参数: -s chanlun_resonance -p DAY_30F_5F_3BUY -t ${SCAN_LOOKBACK_5F} -u all -w 16 --refresh --send-wecom --wecom-limit ${WECOM_LIMIT_5F}" >> "$LOG_FILE"
+        echo "============================================================" >> "$LOG_FILE"
+
+        if command -v caffeinate >/dev/null 2>&1; then
+            caffeinate -i "$PYTHON_BIN" run_scanner.py \
+                -s chanlun_resonance \
+                -p DAY_30F_5F_3BUY \
+                -t "$SCAN_LOOKBACK_5F" \
+                -u all \
+                -w 16 \
+                --refresh \
+                --send-wecom \
+                --wecom-limit "$WECOM_LIMIT_5F" \
+                --no-interactive >> "$LOG_FILE" 2>&1
+        else
+            "$PYTHON_BIN" run_scanner.py \
+                -s chanlun_resonance \
+                -p DAY_30F_5F_3BUY \
+                -t "$SCAN_LOOKBACK_5F" \
+                -u all \
+                -w 16 \
+                --refresh \
+                --send-wecom \
+                --wecom-limit "$WECOM_LIMIT_5F" \
+                --no-interactive >> "$LOG_FILE" 2>&1
+        fi
+
+        EXIT_CODE_5F=$?
+        echo "【全市场 日·30F·5F (5F 3买) 选股与微信推送完成】 $(date '+%Y-%m-%d %H:%M:%S') Exit Code: $EXIT_CODE_5F" >> "$LOG_FILE"
+        if [ $EXIT_CODE_5F -ne 0 ]; then
+            OVERALL_EXIT_CODE=$EXIT_CODE_5F
         fi
     fi
 
