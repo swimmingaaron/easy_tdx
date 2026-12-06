@@ -178,6 +178,10 @@ def combine_three_resonance_charts(
     """
     from PIL import Image
 
+    resample_enum = getattr(Image, "Resampling", Image)
+    resample_lanczos = getattr(resample_enum, "LANCZOS", getattr(Image, "ANTIALIAS", 1))
+    resample_bilinear = getattr(resample_enum, "BILINEAR", 2)
+
     def _load_and_convert(p: Path) -> Image.Image:
         im = Image.open(p)
         if im.mode in ("RGBA", "LA") or (im.mode == "P" and "transparency" in im.info):
@@ -196,7 +200,7 @@ def combine_three_resonance_charts(
     for im in (im_macro, im_micro):
         if im.width != target_w:
             nh = int(im.height * (target_w / im.width))
-            imgs.append(im.resize((target_w, nh), Image.Resampling.LANCZOS))
+            imgs.append(im.resize((target_w, nh), resample_lanczos))
         else:
             imgs.append(im)
 
@@ -213,7 +217,7 @@ def combine_three_resonance_charts(
         # 若超过 1.9MB，自适应缩放以确保企业微信可靠发送
         scale = 0.78
         nw, nh = int(target_w * scale), int(total_h * scale)
-        small_img = combined_img.resize((nw, nh), Image.Resampling.BILINEAR)
+        small_img = combined_img.resize((nw, nh), resample_bilinear)
         small_img.save(target_path, format="JPEG", quality=78, optimize=True)
 
     return target_path
