@@ -77,6 +77,7 @@ async def chanlun_resonance_get(
     count: int = 300,
     cutoff_date: str | None = None,
     force_refresh: bool = False,
+    include_merged: bool = True,
 ) -> dict[str, Any]:
     """执行缠论多周期立体共振买卖点分析（GET 接口）。
 
@@ -92,6 +93,7 @@ async def chanlun_resonance_get(
         count=count,
         cutoff_date=cutoff_date,
         force_refresh=force_refresh,
+        include_merged=include_merged,
     )
 
 
@@ -138,6 +140,7 @@ async def chanlun_quad_resonance_get(
     count_w4: int | None = None,
     cutoff_date: str | None = None,
     force_refresh: bool = False,
+    include_merged: bool = False,
 ) -> dict[str, Any]:
     """执行极速四窗口立体共振分析（GET 接口）。
 
@@ -160,6 +163,7 @@ async def chanlun_quad_resonance_get(
         count_w4=count_w4,
         cutoff_date=cutoff_date,
         force_refresh=force_refresh,
+        include_merged=include_merged,
     )
 
 

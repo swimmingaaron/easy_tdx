@@ -14,9 +14,11 @@
 from __future__ import annotations
 
 import bisect
+import gc
 import logging
 import threading
 import time
+from collections import OrderedDict
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
@@ -493,36 +495,108 @@ logger = logging.getLogger("chanlun.resonance")
 
 # 全量母数据集内存缓存池，供历史回溯与切片极速复用（彻底消除回溯时的网络请求）
 # key: (clean_code, period) -> (cached_at: float, df: pd.DataFrame)
-_RESONANCE_RAW_KLINE_CACHE: dict[tuple[str, str], tuple[float, pd.DataFrame]] = {}
-# 回溯态分析结果全量缓存池，相同股票、周期与截断时点 100% 内存瞬时返回，免除重复缠论管道计算
-# key: (clean_code, tuple(p_list), cutoff_str) -> result_dict
-_RESONANCE_BACKTRACK_ANALYSIS_CACHE: dict[tuple[str, tuple[str, ...], str], dict[str, Any]] = {}
+_RESONANCE_RAW_KLINE_CACHE: OrderedDict[tuple[str, str], tuple[float, pd.DataFrame]] = OrderedDict()
+# 回溯态分析结果按根数预算限容 LRU 缓存池（防止 5F 自动播放高根数连续回溯撑爆内存）
+# key: (clean_code, tuple(p_list), cutoff_str, requested_low_cnt, include_merged, include_levels) -> (bar_weight, result_dict)
+_RESONANCE_BACKTRACK_ANALYSIS_CACHE: OrderedDict[tuple[Any, ...], tuple[int, dict[str, Any]]] = OrderedDict()
 # 实时态分析结果智能缓存池，相同标的、周期、最新K线时点与收盘价时 0ms 瞬间返回
-# key: (clean_code, tuple(p_list), latest_bar_time, latest_bar_close) -> (cached_at: float, result_dict: dict)
-_RESONANCE_REALTIME_ANALYSIS_CACHE: dict[tuple[str, tuple[str, ...], str, float], tuple[float, dict[str, Any]]] = {}
+# key: (clean_code, tuple(p_list), base_cnt, latest_bar_time, latest_bar_close, include_merged, include_levels) -> (cached_at, bar_weight, result_dict)
+_RESONANCE_REALTIME_ANALYSIS_CACHE: OrderedDict[tuple[Any, ...], tuple[float, int, dict[str, Any]]] = OrderedDict()
+# 单周期 ChanlunResult 微型槽位缓存：按 (clean_code, period) 单槽位覆盖，5F 逐根回放时季/月/周/日/30F 0ms 复用，5F 自动覆写旧槽位零累积
+_PERIOD_CHANLUN_RESULT_CACHE: OrderedDict[tuple[str, str], tuple[tuple[Any, ...], ChanlunResult]] = OrderedDict()
+# 单窗口组装结果微型槽位缓存：按 (clean_code, tuple(p_triple), win_cnt) 单槽位覆盖，未变动的窗1/窗2/窗3 零分配直接复用
+_WINDOW_ASSEMBLE_CACHE: OrderedDict[tuple[Any, ...], tuple[tuple[Any, ...], dict[str, Any]]] = OrderedDict()
+
 _RESONANCE_CACHE_LOCK = threading.Lock()
+_PERIOD_CHANLUN_RESULT_LOCK = threading.Lock()
+_WINDOW_ASSEMBLE_LOCK = threading.Lock()
+_GC_EVICT_LOCK = threading.Lock()
+_GC_EVICT_COUNTER = 0
+
 BACKTRACK_CACHE_TTL = 3600.0  # 回溯态母数据缓存有效期（1小时），确保沉浸式复盘期间 100% 内存切片
 REALTIME_CACHE_TTL = 20.0     # 实时态短期缓存（20秒）
+
+MAX_RAW_KLINE_ENTRIES = 120
+MAX_BT_CACHE_ENTRIES = 24
+MAX_BT_CACHE_BARS = 28000
+MAX_RT_CACHE_ENTRIES = 24
+MAX_RT_CACHE_BARS = 32000
+MAX_QUAD_CACHE_ENTRIES = 10
+MAX_QUAD_CACHE_BARS = 24000
+MAX_PERIOD_RESULT_ENTRIES = 24
+MAX_WINDOW_ASSEMBLE_ENTRIES = 16
+MAX_WINDOW_ASSEMBLE_BARS = 20000
+
+
+def _maybe_gc_after_evict(evicted_bars: int) -> None:
+    """高根数回溯帧淘汰后节流触发周期性 GC，及时归还 ChanlunResult / 字典占用的内存。"""
+    global _GC_EVICT_COUNTER
+    if evicted_bars < 2000:
+        return
+    need_gc = False
+    with _GC_EVICT_LOCK:
+        _GC_EVICT_COUNTER += 1
+        if _GC_EVICT_COUNTER >= 8:
+            _GC_EVICT_COUNTER = 0
+            need_gc = True
+    if need_gc:
+        gc.collect()
+
+
+def _put_raw_kline_cache(key: tuple[str, str], ts: float, df: pd.DataFrame, force: bool = False) -> None:
+    with _RESONANCE_CACHE_LOCK:
+        prev_entry = _RESONANCE_RAW_KLINE_CACHE.get(key)
+        if not prev_entry or len(df) >= len(prev_entry[1]) or force:
+            _RESONANCE_RAW_KLINE_CACHE[key] = (ts, df)
+            _RESONANCE_RAW_KLINE_CACHE.move_to_end(key)
+            while len(_RESONANCE_RAW_KLINE_CACHE) > MAX_RAW_KLINE_ENTRIES:
+                _RESONANCE_RAW_KLINE_CACHE.popitem(last=False)
+
+
+def _df_signature(df: pd.DataFrame | None) -> tuple[Any, ...]:
+    if df is None or df.empty:
+        return (0, "", "", 0.0)
+    n = len(df)
+    dt_col = "datetime" if "datetime" in df.columns else ("date" if "date" in df.columns else None)
+    first_dt = str(df[dt_col].iloc[0]) if dt_col else ""
+    last_dt = str(df[dt_col].iloc[-1]) if dt_col else ""
+    last_close = round(float(df["close"].iloc[-1]), 4) if "close" in df.columns else 0.0
+    return (n, first_dt, last_dt, last_close)
 
 
 def clear_resonance_kline_cache(code: str | None = None) -> None:
     """清理缠论多周期母数据缓存及回溯与实时结果缓存。"""
+    clean = _normalize_chanlun_symbol(code) if code else None
     with _RESONANCE_CACHE_LOCK:
-        if code:
-            clean = str(code).strip().upper().replace("SZ", "").replace("SH", "").replace("BJ", "")
-            keys_to_del = [k for k in _RESONANCE_RAW_KLINE_CACHE if k[0] == clean]
-            for k in keys_to_del:
+        if clean:
+            for k in [k for k in _RESONANCE_RAW_KLINE_CACHE if k[0] == clean]:
                 _RESONANCE_RAW_KLINE_CACHE.pop(k, None)
-            ana_keys_to_del = [k for k in _RESONANCE_BACKTRACK_ANALYSIS_CACHE if k[0] == clean]
-            for k in ana_keys_to_del:
+            for k in [k for k in _RESONANCE_BACKTRACK_ANALYSIS_CACHE if k[0] == clean]:
                 _RESONANCE_BACKTRACK_ANALYSIS_CACHE.pop(k, None)
-            rt_keys_to_del = [k for k in _RESONANCE_REALTIME_ANALYSIS_CACHE if k[0] == clean]
-            for k in rt_keys_to_del:
+            for k in [k for k in _RESONANCE_REALTIME_ANALYSIS_CACHE if k[0] == clean]:
                 _RESONANCE_REALTIME_ANALYSIS_CACHE.pop(k, None)
         else:
             _RESONANCE_RAW_KLINE_CACHE.clear()
             _RESONANCE_BACKTRACK_ANALYSIS_CACHE.clear()
             _RESONANCE_REALTIME_ANALYSIS_CACHE.clear()
+    with _QUAD_RESONANCE_CACHE_LOCK:
+        if clean:
+            for k in [k for k in _QUAD_RESONANCE_CACHE if k[0] == clean]:
+                _QUAD_RESONANCE_CACHE.pop(k, None)
+        else:
+            _QUAD_RESONANCE_CACHE.clear()
+    with _PERIOD_CHANLUN_RESULT_LOCK:
+        if clean:
+            for k in [k for k in _PERIOD_CHANLUN_RESULT_CACHE if k[0] == clean]:
+                _PERIOD_CHANLUN_RESULT_CACHE.pop(k, None)
+        else:
+            _PERIOD_CHANLUN_RESULT_CACHE.clear()
+    with _WINDOW_ASSEMBLE_LOCK:
+        if clean:
+            for k in [k for k in _WINDOW_ASSEMBLE_CACHE if k[0] == clean]:
+                _WINDOW_ASSEMBLE_CACHE.pop(k, None)
+        else:
+            _WINDOW_ASSEMBLE_CACHE.clear()
 
 
 # ==============================================================================
@@ -1296,6 +1370,9 @@ def analyze_multi_period_resonance(
     precomputed_results: dict[str, ChanlunResult] | None = None,
     precomputed_dfs: dict[str, pd.DataFrame] | None = None,
     full_timeline_dfs: dict[str, pd.DataFrame] | None = None,
+    include_merged: bool = True,
+    include_levels: bool = True,
+    cache_result: bool = True,
 ) -> dict[str, Any]:
     """执行三周期缠论立体共振分析，支持历史回溯与实时计算。
 
@@ -1341,16 +1418,17 @@ def analyze_multi_period_resonance(
     low_max_cap = 12000 if low_p in _MINUTE_PERIODS else (60 if low_p in ("SEASON", "QUARTER") else (120 if low_p == "MONTH" else (350 if low_p == "WEEK" else 3200)))
     requested_low_cnt = min(max(int(count or 400), 400), low_max_cap) if low_p not in ("SEASON", "QUARTER", "MONTH", "WEEK") else low_max_cap
 
-    # 历史回溯极速缓存：必须纳入 requested_low_cnt，避免回溯后切换K线根数(如 400->12000)误命中旧根数缓存导致无法刷新
-    backtrack_cache_key = (clean_code, tuple(p_list), cutoff_str, requested_low_cnt)
-    if is_backtracking and not force_refresh:
+    # 历史回溯极速缓存：必须纳入 requested_low_cnt / include_merged / include_levels
+    backtrack_cache_key = (clean_code, tuple(p_list), cutoff_str, requested_low_cnt, include_merged, include_levels)
+    if is_backtracking and not force_refresh and cache_result:
         with _RESONANCE_CACHE_LOCK:
             if backtrack_cache_key in _RESONANCE_BACKTRACK_ANALYSIS_CACHE:
+                _RESONANCE_BACKTRACK_ANALYSIS_CACHE.move_to_end(backtrack_cache_key)
                 logger.debug(
                     "回溯直接命中内存分析结果缓存: code=%s periods=%s cutoff=%s count=%s",
                     clean_code, p_list, cutoff_str, requested_low_cnt
                 )
-                return _RESONANCE_BACKTRACK_ANALYSIS_CACHE[backtrack_cache_key]
+                return _RESONANCE_BACKTRACK_ANALYSIS_CACHE[backtrack_cache_key][1]
 
     # 4.1 请求 K 线基准根数（严格对齐周期特性深度规划）:
     # 季线 (SEASON): 最大拉取 60 根（覆盖约 15 年）；
@@ -1486,10 +1564,7 @@ def analyze_multi_period_resonance(
         if cached_df is not None and not cached_df.empty and is_satisfied and not effective_force_refresh:
             # 严格检查磁盘缓存是否已到达最新理论收盘状态（回溯模式若已有足够历史亦可直接复用）
             if disk_cache.is_up_to_date(cached_df, p_name):
-                with _RESONANCE_CACHE_LOCK:
-                    prev_entry = _RESONANCE_RAW_KLINE_CACHE.get((clean_code, p_name))
-                    if not prev_entry or len(cached_df) >= len(prev_entry[1]):
-                        _RESONANCE_RAW_KLINE_CACHE[(clean_code, p_name)] = (now_ts, cached_df)
+                _put_raw_kline_cache((clean_code, p_name), now_ts, cached_df)
                 if is_backtracking:
                     return p_name, cached_df.copy()
                 ret_df = cached_df.iloc[-target_cnt:].copy().reset_index(drop=True) if len(cached_df) > target_cnt else cached_df
@@ -1534,10 +1609,7 @@ def analyze_multi_period_resonance(
                 )
                 if delta_df is not None and not delta_df.empty:
                     merged = disk_cache.merge_and_update(clean_code, p_name, cached_df, delta_df)
-                    with _RESONANCE_CACHE_LOCK:
-                        prev_entry = _RESONANCE_RAW_KLINE_CACHE.get((clean_code, p_name))
-                        if not prev_entry or len(merged) >= len(prev_entry[1]):
-                            _RESONANCE_RAW_KLINE_CACHE[(clean_code, p_name)] = (now_ts, merged)
+                    _put_raw_kline_cache((clean_code, p_name), now_ts, merged)
                     if is_backtracking:
                         return p_name, merged.copy()
                     ret_df = merged.iloc[-target_cnt:].copy().reset_index(drop=True) if len(merged) > target_cnt else merged
@@ -1567,10 +1639,7 @@ def analyze_multi_period_resonance(
             if len(df_fetched) < fetch_cnt and fetch_cnt >= 1000:
                 df_fetched.attrs["full_history"] = True
             disk_cache.write_cached(clean_code, p_name, df_fetched)
-            with _RESONANCE_CACHE_LOCK:
-                prev_entry = _RESONANCE_RAW_KLINE_CACHE.get((clean_code, p_name))
-                if not prev_entry or len(df_fetched) >= len(prev_entry[1]) or effective_force_refresh:
-                    _RESONANCE_RAW_KLINE_CACHE[(clean_code, p_name)] = (now_ts, df_fetched)
+            _put_raw_kline_cache((clean_code, p_name), now_ts, df_fetched, force=effective_force_refresh)
 
         return p_name, df_fetched
 
@@ -1613,15 +1682,16 @@ def analyze_multi_period_resonance(
     max_date = available_dates[-1] if available_dates else ""
 
     # 实时态瞬时分析结果缓存命中检查：校验标的代码、周期序列、请求深度及最新K线时点收盘价
-    if not is_backtracking and not base_full_df.empty and not effective_force_refresh:
+    if not is_backtracking and not base_full_df.empty and not effective_force_refresh and cache_result:
         latest_dt_check = str(base_full_df["datetime"].iloc[-1])
         latest_close_check = round(float(base_full_df["close"].iloc[-1]), 2)
         base_cnt = len(base_full_df)
-        rt_cache_key = (clean_code, tuple(p_list), base_cnt, latest_dt_check, latest_close_check)
+        rt_cache_key = (clean_code, tuple(p_list), base_cnt, latest_dt_check, latest_close_check, include_merged, include_levels)
         with _RESONANCE_CACHE_LOCK:
             if rt_cache_key in _RESONANCE_REALTIME_ANALYSIS_CACHE:
-                cached_at, cached_res = _RESONANCE_REALTIME_ANALYSIS_CACHE[rt_cache_key]
+                cached_at, _w, cached_res = _RESONANCE_REALTIME_ANALYSIS_CACHE[rt_cache_key]
                 if now_ts - cached_at < REALTIME_CACHE_TTL:
+                    _RESONANCE_REALTIME_ANALYSIS_CACHE.move_to_end(rt_cache_key)
                     logger.debug("实时行情未变，直接命中分析结果缓存: %s", rt_cache_key)
                     return cached_res
 
@@ -2435,9 +2505,9 @@ def analyze_multi_period_resonance(
         ma250_calc = MA(c_arr, 250) if len(c_arr) >= 250 else np.full(len(c_arr), np.nan)
         ma250_data = safe_float_list(ma250_calc)
 
-    # 7. 各周期独立分屏数据（用于切换分屏联动视图或单独看某个周期）
+    # 7. 各周期独立分屏数据（仅在 include_levels=True 时构建；四窗口看盘不消费此字段，跳过可大幅降低内存与 CPU）
     levels_data = {}
-    unique_p_list = list(dict.fromkeys(p_list))
+    unique_p_list = list(dict.fromkeys(p_list)) if include_levels else []
     for p in unique_p_list:
         p_res = results[p]
         p_df = dfs[p]
@@ -2894,20 +2964,24 @@ def analyze_multi_period_resonance(
             "capital_divergences": capital_divergences,
             "inflow": inflow_data,
         },
-        "merged_chart": build_merged_chart_data(
-            low_res=low_res,
-            base_df=base_df,
-            dates=dates,
-            high_bis=high_bis,
-            high_zss=high_zss,
-            mid_bis=mid_bis,
-            mid_zss=mid_zss,
-            mmd_marks=mmd_marks,
-            res_marks=res_marks,
-            clean_code=clean_code,
-            is_backtracking=is_backtracking,
-            is_daily=(low_p == "DAY"),
-            fractal_marks=fractal_marks,
+        "merged_chart": (
+            build_merged_chart_data(
+                low_res=low_res,
+                base_df=base_df,
+                dates=dates,
+                high_bis=high_bis,
+                high_zss=high_zss,
+                mid_bis=mid_bis,
+                mid_zss=mid_zss,
+                mmd_marks=mmd_marks,
+                res_marks=res_marks,
+                clean_code=clean_code,
+                is_backtracking=is_backtracking,
+                is_daily=(low_p == "DAY"),
+                fractal_marks=fractal_marks,
+            )
+            if include_merged
+            else None
         ),
         "levels_data": levels_data,
         "backtrack_timeline": {
@@ -2924,25 +2998,50 @@ def analyze_multi_period_resonance(
         },
     }
 
-    if is_backtracking:
-        with _RESONANCE_CACHE_LOCK:
-            if len(_RESONANCE_BACKTRACK_ANALYSIS_CACHE) > 500:
-                for k in list(_RESONANCE_BACKTRACK_ANALYSIS_CACHE.keys())[:200]:
-                    _RESONANCE_BACKTRACK_ANALYSIS_CACHE.pop(k, None)
-            _RESONANCE_BACKTRACK_ANALYSIS_CACHE[backtrack_cache_key] = result_data
-    else:
-        with _RESONANCE_CACHE_LOCK:
-            if len(_RESONANCE_REALTIME_ANALYSIS_CACHE) > 500:
-                for k in list(_RESONANCE_REALTIME_ANALYSIS_CACHE.keys())[:200]:
-                    _RESONANCE_REALTIME_ANALYSIS_CACHE.pop(k, None)
-            base_cnt = len(base_full_df) if not base_full_df.empty else 0
-            rt_cache_key = (clean_code, tuple(p_list), base_cnt, str(latest_dt), round(float(latest_close), 2))
-            _RESONANCE_REALTIME_ANALYSIS_CACHE[rt_cache_key] = (now_ts, result_data)
+    bar_weight = max(1, len(dates))
+    evicted_bars = 0
+    if cache_result:
+        if is_backtracking:
+            with _RESONANCE_CACHE_LOCK:
+                _RESONANCE_BACKTRACK_ANALYSIS_CACHE[backtrack_cache_key] = (bar_weight, result_data)
+                _RESONANCE_BACKTRACK_ANALYSIS_CACHE.move_to_end(backtrack_cache_key)
+                total_bt_bars = sum(v[0] for v in _RESONANCE_BACKTRACK_ANALYSIS_CACHE.values())
+                while len(_RESONANCE_BACKTRACK_ANALYSIS_CACHE) > 1 and (
+                    len(_RESONANCE_BACKTRACK_ANALYSIS_CACHE) > MAX_BT_CACHE_ENTRIES
+                    or total_bt_bars > MAX_BT_CACHE_BARS
+                ):
+                    _, (ew, _) = _RESONANCE_BACKTRACK_ANALYSIS_CACHE.popitem(last=False)
+                    total_bt_bars -= ew
+                    evicted_bars += ew
+        else:
+            with _RESONANCE_CACHE_LOCK:
+                base_cnt = len(base_full_df) if not base_full_df.empty else 0
+                rt_cache_key = (
+                    clean_code,
+                    tuple(p_list),
+                    base_cnt,
+                    str(latest_dt),
+                    round(float(latest_close), 2),
+                    include_merged,
+                    include_levels,
+                )
+                _RESONANCE_REALTIME_ANALYSIS_CACHE[rt_cache_key] = (now_ts, bar_weight, result_data)
+                _RESONANCE_REALTIME_ANALYSIS_CACHE.move_to_end(rt_cache_key)
+                total_rt_bars = sum(v[1] for v in _RESONANCE_REALTIME_ANALYSIS_CACHE.values())
+                while len(_RESONANCE_REALTIME_ANALYSIS_CACHE) > 1 and (
+                    len(_RESONANCE_REALTIME_ANALYSIS_CACHE) > MAX_RT_CACHE_ENTRIES
+                    or total_rt_bars > MAX_RT_CACHE_BARS
+                ):
+                    _, (_, ew, _) = _RESONANCE_REALTIME_ANALYSIS_CACHE.popitem(last=False)
+                    total_rt_bars -= ew
+                    evicted_bars += ew
+        if evicted_bars:
+            _maybe_gc_after_evict(evicted_bars)
 
     return result_data
 
 
-_QUAD_RESONANCE_CACHE: dict[tuple[Any, ...], tuple[float, dict[str, Any]]] = {}
+_QUAD_RESONANCE_CACHE: OrderedDict[tuple[Any, ...], tuple[float, int, dict[str, Any]]] = OrderedDict()
 _QUAD_RESONANCE_CACHE_LOCK = threading.Lock()
 
 
@@ -2959,6 +3058,8 @@ def analyze_quad_resonance(
     count_w4: int | None = None,
     cutoff_date: str | None = None,
     force_refresh: bool = False,
+    include_merged: bool = False,
+    include_levels: bool = False,
 ) -> dict[str, Any]:
     """极速四窗口立体共振分析：统一调度底层所有独立周期K线与次级别缓存，并发秒出4窗图表。
 
@@ -2986,12 +3087,15 @@ def analyze_quad_resonance(
         win_counts["right"],
         win_counts["w4"],
         clean_cutoff,
+        bool(include_merged),
+        bool(include_levels),
     )
     if not force_refresh:
         with _QUAD_RESONANCE_CACHE_LOCK:
             if cache_key in _QUAD_RESONANCE_CACHE:
-                cached_time, cached_res = _QUAD_RESONANCE_CACHE[cache_key]
+                cached_time, _w, cached_res = _QUAD_RESONANCE_CACHE[cache_key]
                 if time.time() - cached_time < 300.0:
+                    _QUAD_RESONANCE_CACHE.move_to_end(cache_key)
                     return cached_res
 
     windows_config = {
@@ -3097,10 +3201,7 @@ def analyze_quad_resonance(
             if cached_df is not None and not cached_df.empty:
                 is_full_disk = bool(getattr(cached_df, "attrs", {}).get("full_history", False))
                 if (len(cached_df) >= fetch_cnt or is_full_disk) and disk_cache.is_up_to_date(cached_df, p_name):
-                    with _RESONANCE_CACHE_LOCK:
-                        prev_entry = _RESONANCE_RAW_KLINE_CACHE.get((clean_code, p_name))
-                        if not prev_entry or len(cached_df) >= len(prev_entry[1]):
-                            _RESONANCE_RAW_KLINE_CACHE[(clean_code, p_name)] = (time.time(), cached_df)
+                    _put_raw_kline_cache((clean_code, p_name), time.time(), cached_df)
                     if quad_cutoff_dt is not None:
                         return p_name, cached_df.copy()
                     return p_name, (cached_df.iloc[-base_cnt:].copy().reset_index(drop=True) if len(cached_df) > base_cnt else cached_df.copy())
@@ -3113,10 +3214,7 @@ def analyze_quad_resonance(
                 get_global_kline_disk_cache().write_cached(clean_code, p_name, df)
             except Exception:
                 pass
-            with _RESONANCE_CACHE_LOCK:
-                prev_entry = _RESONANCE_RAW_KLINE_CACHE.get((clean_code, p_name))
-                if not prev_entry or len(df) >= len(prev_entry[1]) or force_refresh:
-                    _RESONANCE_RAW_KLINE_CACHE[(clean_code, p_name)] = (time.time(), df)
+            _put_raw_kline_cache((clean_code, p_name), time.time(), df, force=force_refresh)
         else:
             df = pd.DataFrame(columns=["datetime", "open", "high", "low", "close", "volume", "amount"])
         return p_name, df
@@ -3148,12 +3246,27 @@ def analyze_quad_resonance(
     else:
         cutoff_dfs = {k: v.copy() for k, v in raw_dfs.items()}
 
-    # 3. 单次并行解析 6 个唯一周期的 ChanlunAnalyser（消灭跨窗口重复计算！）
+    # 3. 单次并行解析唯一周期的 ChanlunAnalyser（结合单周期签名缓存：5F 逐根回放时季/月/周/日/30F 0ms 复用！）
+    cutoff_sigs: dict[str, tuple[Any, ...]] = {p: _df_signature(cutoff_dfs.get(p)) for p in unique_periods}
+    raw_sigs: dict[str, tuple[Any, ...]] = {p: _df_signature(raw_dfs.get(p)) for p in unique_periods}
+
     def _ana_p(p_name: str) -> tuple[str, ChanlunResult]:
         df = cutoff_dfs.get(p_name)
         if df is None:
             df = pd.DataFrame(columns=["datetime", "open", "high", "low", "close", "volume", "amount"])
+        slot_key = (clean_code, p_name)
+        cur_sig = cutoff_sigs[p_name]
+        with _PERIOD_CHANLUN_RESULT_LOCK:
+            cached_slot = _PERIOD_CHANLUN_RESULT_CACHE.get(slot_key)
+            if cached_slot is not None and cached_slot[0] == cur_sig:
+                _PERIOD_CHANLUN_RESULT_CACHE.move_to_end(slot_key)
+                return p_name, cached_slot[1]
         res = ChanlunAnalyser(code=clean_code, frequency=PERIOD_SPECS[p_name]["chan_freq"]).process_klines(df)
+        with _PERIOD_CHANLUN_RESULT_LOCK:
+            _PERIOD_CHANLUN_RESULT_CACHE[slot_key] = (cur_sig, res)
+            _PERIOD_CHANLUN_RESULT_CACHE.move_to_end(slot_key)
+            while len(_PERIOD_CHANLUN_RESULT_CACHE) > MAX_PERIOD_RESULT_ENTRIES:
+                _PERIOD_CHANLUN_RESULT_CACHE.popitem(last=False)
         return p_name, res
 
     shared_results: dict[str, ChanlunResult] = {}
@@ -3161,9 +3274,26 @@ def analyze_quad_resonance(
         for p_name, res in pool.map(_ana_p, unique_periods):
             shared_results[p_name] = res
 
-    # 4. 4 窗口并发拼装（直接复用单次解析结果，零多余开销！）
+    # 4. 4 窗口并发拼装（未变动的窗口按槽位直接复用，且 5F 变动窗口单槽覆写零内存堆积）
     def _assemble_window(item: tuple[str, str]) -> tuple[str, dict[str, Any]]:
         win_key, win_periods = item
+        p_triple = parse_three_periods(win_periods)
+        low_p_w = p_triple[2]
+        win_slot_key = (clean_code, tuple(p_triple), win_counts[win_key])
+        win_sig = (
+            bool(quad_cutoff_dt is not None),
+            bool(include_merged),
+            bool(include_levels),
+            tuple(cutoff_sigs.get(p, (0, "", "", 0.0)) for p in p_triple),
+            raw_sigs.get(low_p_w, (0, "", "", 0.0)),
+        )
+        if not force_refresh:
+            with _WINDOW_ASSEMBLE_LOCK:
+                cached_slot = _WINDOW_ASSEMBLE_CACHE.get(win_slot_key)
+                if cached_slot is not None and cached_slot[0] == win_sig:
+                    _WINDOW_ASSEMBLE_CACHE.move_to_end(win_slot_key)
+                    return win_key, cached_slot[1]
+
         data = analyze_multi_period_resonance(
             code=clean_code,
             periods=win_periods,
@@ -3173,7 +3303,15 @@ def analyze_quad_resonance(
             precomputed_results=shared_results,
             precomputed_dfs=cutoff_dfs,
             full_timeline_dfs=raw_dfs,
+            include_merged=include_merged,
+            include_levels=include_levels,
+            cache_result=False,
         )
+        with _WINDOW_ASSEMBLE_LOCK:
+            _WINDOW_ASSEMBLE_CACHE[win_slot_key] = (win_sig, data)
+            _WINDOW_ASSEMBLE_CACHE.move_to_end(win_slot_key)
+            while len(_WINDOW_ASSEMBLE_CACHE) > MAX_WINDOW_ASSEMBLE_ENTRIES:
+                _WINDOW_ASSEMBLE_CACHE.popitem(last=False)
         return win_key, data
 
     windows_data: dict[str, Any] = {}
@@ -3209,11 +3347,25 @@ def analyze_quad_resonance(
         "board_code": board_code,
         "windows": windows_data,
     }
+    quad_bars = sum(
+        max(1, len((w.get("unified_chart") or {}).get("dates") or []))
+        for w in windows_data.values()
+        if isinstance(w, dict)
+    )
+    evicted_quad_bars = 0
     with _QUAD_RESONANCE_CACHE_LOCK:
-        if len(_QUAD_RESONANCE_CACHE) > 120:
-            for k in list(_QUAD_RESONANCE_CACHE.keys())[:30]:
-                _QUAD_RESONANCE_CACHE.pop(k, None)
-        _QUAD_RESONANCE_CACHE[cache_key] = (time.time(), result_data)
+        _QUAD_RESONANCE_CACHE[cache_key] = (time.time(), quad_bars, result_data)
+        _QUAD_RESONANCE_CACHE.move_to_end(cache_key)
+        total_q_bars = sum(v[1] for v in _QUAD_RESONANCE_CACHE.values())
+        while len(_QUAD_RESONANCE_CACHE) > 1 and (
+            len(_QUAD_RESONANCE_CACHE) > MAX_QUAD_CACHE_ENTRIES
+            or total_q_bars > MAX_QUAD_CACHE_BARS
+        ):
+            _, (_, ew, _) = _QUAD_RESONANCE_CACHE.popitem(last=False)
+            total_q_bars -= ew
+            evicted_quad_bars += ew
+    if evicted_quad_bars:
+        _maybe_gc_after_evict(evicted_quad_bars)
 
     return result_data
 

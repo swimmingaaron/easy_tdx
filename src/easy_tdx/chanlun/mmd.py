@@ -473,6 +473,9 @@ def verify_third_mmd_by_sub_levels(
                     cached_res[sub_p] = sub_res
                     with _SUB_LEVEL_LOCK:
                         _SUB_LEVEL_CACHE[cache_key] = (now_ts, sub_res, df)
+                        if len(_SUB_LEVEL_CACHE) > 64:
+                            for old_k in list(_SUB_LEVEL_CACHE.keys())[:24]:
+                                _SUB_LEVEL_CACHE.pop(old_k, None)
                 except Exception:
                     sub_res = None
 

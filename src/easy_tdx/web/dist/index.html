@@ -28915,10 +28915,45 @@ window.renderTsChanlunDiagnosis = function(pane, cleanCode, sName, data) {
         const _clBacktrackCache = new Map();
         const _clRealtimeCache = new Map();
         const _clRealtimeCacheTTL = 25000; // 25秒客户端高速内存缓存
+        const _CL_BT_MAX_ENTRIES = 16;
+        const _CL_BT_MAX_BARS = 20000;
+        const _CL_RT_MAX_ENTRIES = 12;
+        let _clQuadSecondaryRafId = null;
+
+        function setClBacktrackCache(key, data) {
+            if (!key || !data) return;
+            if (_clBacktrackCache.has(key)) {
+                _clBacktrackCache.delete(key);
+            }
+            _clBacktrackCache.set(key, data);
+            const maxEntries = _clIsPlayingReplay ? 8 : _CL_BT_MAX_ENTRIES;
+            const maxBars = _clIsPlayingReplay ? 12000 : _CL_BT_MAX_BARS;
+            let totalBars = 0;
+            for (const v of _clBacktrackCache.values()) {
+                totalBars += (v?.unified_chart?.dates?.length || 400);
+            }
+            while (_clBacktrackCache.size > 1 && (_clBacktrackCache.size > maxEntries || totalBars > maxBars)) {
+                const oldestKey = _clBacktrackCache.keys().next().value;
+                const oldestVal = _clBacktrackCache.get(oldestKey);
+                totalBars -= (oldestVal?.unified_chart?.dates?.length || 400);
+                _clBacktrackCache.delete(oldestKey);
+            }
+        }
+
+        function setClRealtimeCache(key, val) {
+            if (!key || !val) return;
+            if (_clRealtimeCache.has(key)) _clRealtimeCache.delete(key);
+            _clRealtimeCache.set(key, val);
+            while (_clRealtimeCache.size > _CL_RT_MAX_ENTRIES) {
+                const oldestKey = _clRealtimeCache.keys().next().value;
+                _clRealtimeCache.delete(oldestKey);
+            }
+        }
 
         function getClBacktrackKey(code, periods, cutoff, count = null) {
             const cntPart = count ? `_${count}` : '';
-            return `${code}_${periods}_${cutoff || 'LATEST'}${cntPart}`;
+            const mergePart = _clMergeKlines ? '_M1' : '';
+            return `${code}_${periods}_${cutoff || 'LATEST'}${cntPart}${mergePart}`;
         }
 
         function clearClBacktrackCache() {
@@ -28951,9 +28986,14 @@ window.renderTsChanlunDiagnosis = function(pane, cleanCode, sName, data) {
                 renderChanlunSignalsTable(overviewData);
             }
 
-            // 2. 调度其余 3 个副窗口异步分帧渲染，确保主线程交互极致丝滑流畅
+            // 2. 调度其余 3 个副窗口异步分帧渲染（先取消前一次未执行的 RAF 避免自动播放积压）
             const secondaryKeys = ['left', 'w2', 'right', 'w4'].filter(k => k !== primaryKey);
-            requestAnimationFrame(() => {
+            if (_clQuadSecondaryRafId !== null) {
+                cancelAnimationFrame(_clQuadSecondaryRafId);
+                _clQuadSecondaryRafId = null;
+            }
+            _clQuadSecondaryRafId = requestAnimationFrame(() => {
+                _clQuadSecondaryRafId = null;
                 secondaryKeys.forEach(k => {
                     if (wins[k]) {
                         renderSingleChanlunChart(k, wins[k]);
@@ -28982,7 +29022,7 @@ window.renderTsChanlunDiagnosis = function(pane, cleanCode, sName, data) {
             const cacheKeyW4 = getClBacktrackKey(_clCurrentCode, _clW4Periods, _clBacktrackDate, _clWindowCustomCounts['w4'] || 400);
 
             // 0. 实时模式四窗口内存高速缓存（切换已看过的标的0毫秒瞬间成图，无任何白屏与网络等待）
-            const quadKey = `${_clCurrentCode}__${_clLeftPeriods}__${_clW2Periods}__${_clRightPeriods}__${_clW4Periods}__${_clWindowCustomCounts['left'] || 400}_${_clWindowCustomCounts['w2'] || 400}_${_clWindowCustomCounts['right'] || 400}_${_clWindowCustomCounts['w4'] || 400}`;
+            const quadKey = `${_clCurrentCode}__${_clLeftPeriods}__${_clW2Periods}__${_clRightPeriods}__${_clW4Periods}__${_clWindowCustomCounts['left'] || 400}_${_clWindowCustomCounts['w2'] || 400}_${_clWindowCustomCounts['right'] || 400}_${_clWindowCustomCounts['w4'] || 400}_${_clMergeKlines ? 1 : 0}`;
             if (_clWindowMode === 'quad' && !_clIsBacktracking && !forceRefresh && _clRealtimeCache.has(quadKey)) {
                 const cached = _clRealtimeCache.get(quadKey);
                 if (cached && (Date.now() - cached.time < _clRealtimeCacheTTL)) {
@@ -29041,8 +29081,12 @@ window.renderTsChanlunDiagnosis = function(pane, cleanCode, sName, data) {
             if (_clBacktrackAbortController) {
                 try { _clBacktrackAbortController.abort(); } catch(e) {}
             }
-            _clBacktrackAbortController = new AbortController();
-            const signal = _clBacktrackAbortController.signal;
+            const reqAbortCtrl = new AbortController();
+            _clBacktrackAbortController = reqAbortCtrl;
+            const signal = reqAbortCtrl.signal;
+            const reqTimeoutId = setTimeout(() => {
+                try { reqAbortCtrl.abort(); } catch (_) {}
+            }, 30000);
 
             _clIsDataLoading = true;
             const refreshIcon = document.getElementById('cl-btn-refresh-icon');
@@ -29078,6 +29122,7 @@ window.renderTsChanlunDiagnosis = function(pane, cleanCode, sName, data) {
                     query.set('periods', periods);
                     const reqCount = customCount || 400;
                     query.set('count', String(reqCount));
+                    query.set('include_merged', _clMergeKlines ? 'true' : 'false');
                     if (_clIsBacktracking && _clBacktrackDate) {
                         query.set('cutoff_date', _clBacktrackDate);
                     }
@@ -29094,7 +29139,7 @@ window.renderTsChanlunDiagnosis = function(pane, cleanCode, sName, data) {
                 // 单窗口渲染器：数据一旦就绪立即渲染上屏并隐藏该窗口遮罩，出图优先级最高！
                 async function renderWindowProgressive(key, periods, isPrimary = false) {
                     const targetCount = _clWindowCustomCounts[key] || 400;
-                    const winRealtimeKey = `${_clCurrentCode}_${key}_${periods}_${targetCount}`;
+                    const winRealtimeKey = `${_clCurrentCode}_${key}_${periods}_${targetCount}_${_clMergeKlines ? 1 : 0}`;
                     let data = null;
                     if (!_clIsBacktracking && !forceRefresh && _clRealtimeCache.has(winRealtimeKey)) {
                         const cached = _clRealtimeCache.get(winRealtimeKey);
@@ -29105,37 +29150,37 @@ window.renderTsChanlunDiagnosis = function(pane, cleanCode, sName, data) {
                     if (!data) {
                         data = await fetchResonance(periods, targetCount);
                         if (!_clIsBacktracking && data) {
-                            _clRealtimeCache.set(winRealtimeKey, { time: Date.now(), data });
+                            setClRealtimeCache(winRealtimeKey, { time: Date.now(), data });
                         }
                     }
                     if (reqCode !== _clCurrentCode) return null;
                     if (_clIsBacktracking && reqDate !== _clBacktrackDate) return null;
 
-                    // 写入本地缓存
+                    // 写入本地有限容量 LRU 缓存
                     if (key === 'left') {
                         _clLeftCachedData = data;
                         _clCachedData = data;
-                        _clBacktrackCache.set(cacheKeyLeft, data);
+                        setClBacktrackCache(cacheKeyLeft, data);
                         if (!_clIsBacktracking && data.summary?.latest_date) {
-                            _clBacktrackCache.set(getClBacktrackKey(_clCurrentCode, _clLeftPeriods, data.summary.latest_date, _clWindowCustomCounts['left'] || 400), data);
+                            setClBacktrackCache(getClBacktrackKey(_clCurrentCode, _clLeftPeriods, data.summary.latest_date, _clWindowCustomCounts['left'] || 400), data);
                         }
                     } else if (key === 'w2') {
                         _clW2CachedData = data;
-                        _clBacktrackCache.set(cacheKeyW2, data);
+                        setClBacktrackCache(cacheKeyW2, data);
                         if (!_clIsBacktracking && data.summary?.latest_date) {
-                            _clBacktrackCache.set(getClBacktrackKey(_clCurrentCode, _clW2Periods, data.summary.latest_date, _clWindowCustomCounts['w2'] || 400), data);
+                            setClBacktrackCache(getClBacktrackKey(_clCurrentCode, _clW2Periods, data.summary.latest_date, _clWindowCustomCounts['w2'] || 400), data);
                         }
                     } else if (key === 'right') {
                         _clRightCachedData = data;
-                        _clBacktrackCache.set(cacheKeyRight, data);
+                        setClBacktrackCache(cacheKeyRight, data);
                         if (!_clIsBacktracking && data.summary?.latest_date) {
-                            _clBacktrackCache.set(getClBacktrackKey(_clCurrentCode, _clRightPeriods, data.summary.latest_date, _clWindowCustomCounts['right'] || 400), data);
+                            setClBacktrackCache(getClBacktrackKey(_clCurrentCode, _clRightPeriods, data.summary.latest_date, _clWindowCustomCounts['right'] || 400), data);
                         }
                     } else if (key === 'w4') {
                         _clW4CachedData = data;
-                        _clBacktrackCache.set(cacheKeyW4, data);
+                        setClBacktrackCache(cacheKeyW4, data);
                         if (!_clIsBacktracking && data.summary?.latest_date) {
-                            _clBacktrackCache.set(getClBacktrackKey(_clCurrentCode, _clW4Periods, data.summary.latest_date, _clWindowCustomCounts['w4'] || 400), data);
+                            setClBacktrackCache(getClBacktrackKey(_clCurrentCode, _clW4Periods, data.summary.latest_date, _clWindowCustomCounts['w4'] || 400), data);
                         }
                     }
 
@@ -29176,6 +29221,7 @@ window.renderTsChanlunDiagnosis = function(pane, cleanCode, sName, data) {
                     qQuery.set('count_w2', String(cW2));
                     qQuery.set('count_w3', String(cRight));
                     qQuery.set('count_w4', String(cW4));
+                    qQuery.set('include_merged', _clMergeKlines ? 'true' : 'false');
                     if (_clIsBacktracking && _clBacktrackDate) {
                         qQuery.set('cutoff_date', _clBacktrackDate);
                     }
@@ -29188,13 +29234,13 @@ window.renderTsChanlunDiagnosis = function(pane, cleanCode, sName, data) {
 
                     const wins = qJson.windows || {};
                     if (!_clIsBacktracking) {
-                        _clRealtimeCache.set(quadKey, { time: Date.now(), wins: wins });
+                        setClRealtimeCache(quadKey, { time: Date.now(), wins: wins });
                     } else if (_clBacktrackDate) {
-                        // 写入四窗口回溯专属缓存，后续切换该日 0ms 瞬间直出
-                        if (wins.left) _clBacktrackCache.set(getClBacktrackKey(_clCurrentCode, _clLeftPeriods, _clBacktrackDate, _clWindowCustomCounts['left'] || 400), wins.left);
-                        if (wins.w2) _clBacktrackCache.set(getClBacktrackKey(_clCurrentCode, _clW2Periods, _clBacktrackDate, _clWindowCustomCounts['w2'] || 400), wins.w2);
-                        if (wins.right) _clBacktrackCache.set(getClBacktrackKey(_clCurrentCode, _clRightPeriods, _clBacktrackDate, _clWindowCustomCounts['right'] || 400), wins.right);
-                        if (wins.w4) _clBacktrackCache.set(getClBacktrackKey(_clCurrentCode, _clW4Periods, _clBacktrackDate, _clWindowCustomCounts['w4'] || 400), wins.w4);
+                        // 写入有限容量四窗口回溯 LRU 缓存，防止长时间自动播放撑爆浏览器内存
+                        if (wins.left) setClBacktrackCache(getClBacktrackKey(_clCurrentCode, _clLeftPeriods, _clBacktrackDate, _clWindowCustomCounts['left'] || 400), wins.left);
+                        if (wins.w2) setClBacktrackCache(getClBacktrackKey(_clCurrentCode, _clW2Periods, _clBacktrackDate, _clWindowCustomCounts['w2'] || 400), wins.w2);
+                        if (wins.right) setClBacktrackCache(getClBacktrackKey(_clCurrentCode, _clRightPeriods, _clBacktrackDate, _clWindowCustomCounts['right'] || 400), wins.right);
+                        if (wins.w4) setClBacktrackCache(getClBacktrackKey(_clCurrentCode, _clW4Periods, _clBacktrackDate, _clWindowCustomCounts['w4'] || 400), wins.w4);
                     }
                     applyQuadWindowsData(wins);
                     return;
@@ -29234,6 +29280,7 @@ window.renderTsChanlunDiagnosis = function(pane, cleanCode, sName, data) {
                     showToast('缠论数据错误', err.message || '获取多周期共振数据失败');
                 }
             } finally {
+                clearTimeout(reqTimeoutId);
                 _clIsDataLoading = false;
                 if (_clWindowMode !== 'quad') {
                     window._clResetZoomToLatest = false;
@@ -29709,6 +29756,13 @@ window.renderTsChanlunDiagnosis = function(pane, cleanCode, sName, data) {
             _clMergeKlines = !!enabled;
             const chk = document.getElementById('cl-toggle-kline-merge');
             if (chk && chk.checked !== _clMergeKlines) chk.checked = _clMergeKlines;
+            if (_clMergeKlines) {
+                const activeData = getActiveWindowData() || _clLeftCachedData;
+                if (!activeData || !activeData.merged_chart || !activeData.merged_chart.dates?.length) {
+                    loadChanlunData(false);
+                    return;
+                }
+            }
             renderChanlunChart();
         }
         window.toggleChanlunKlineMerge = toggleChanlunKlineMerge;
@@ -30380,9 +30434,10 @@ window.renderTsChanlunDiagnosis = function(pane, cleanCode, sName, data) {
                 } else {
                     let foundIdx = dates.indexOf(_clBacktrackDate);
                     if (foundIdx < 0 && _clBacktrackDate) {
+                        const hasTime = _clBacktrackDate.length > 10;
                         const d10 = _clBacktrackDate.slice(0, 10);
                         for (let i = dates.length - 1; i >= 0; i--) {
-                            if (dates[i].startsWith(d10) || dates[i] <= _clBacktrackDate) {
+                            if (hasTime ? (dates[i] <= _clBacktrackDate) : (dates[i].startsWith(d10) || dates[i] <= _clBacktrackDate)) {
                                 foundIdx = i;
                                 break;
                             }
@@ -30465,7 +30520,6 @@ window.renderTsChanlunDiagnosis = function(pane, cleanCode, sName, data) {
             }).join('');
 
             tbody.innerHTML = rowsHtml;
-            if (window.lucide) lucide.createIcons();
         }
 
 
@@ -32862,14 +32916,15 @@ window.renderTsChanlunDiagnosis = function(pane, cleanCode, sName, data) {
                     }
                 ],
                 series: [
-                    // 基准蜡烛图 (高清渲染：禁用 large 降采样简化，增强实体宽度与影线锐度)
+                    // 基准蜡烛图 (正常视口高清渲染 large:false；全景超过600根自动启用 large 加速防止主线程卡死)
                     {
                         name: '基准K线',
                         type: 'candlestick',
                         animation: false,
                         barWidth: '68%',
                         barMaxWidth: 18,
-                        large: false,
+                        large: visibleBarCount > 600,
+                        largeThreshold: 600,
                         xAxisIndex: 0,
                         yAxisIndex: 0,
                         data: candles,
@@ -34119,17 +34174,20 @@ window.renderTsChanlunDiagnosis = function(pane, cleanCode, sName, data) {
             if (_clBacktrackDate) {
                 const curBarDate = dates[_clBacktrackIndex];
                 if (curBarDate !== _clBacktrackDate) {
+                    const hasTime = _clBacktrackDate.length > 10;
                     const d10 = _clBacktrackDate.slice(0, 10);
-                    let matched = -1;
-                    for (let i = dates.length - 1; i >= 0; i--) {
-                        if (dates[i].startsWith(d10)) {
-                            matched = i;
-                            break;
+                    let matched = dates.indexOf(_clBacktrackDate);
+                    if (matched < 0 && !hasTime) {
+                        for (let i = dates.length - 1; i >= 0; i--) {
+                            if (dates[i].startsWith(d10)) {
+                                matched = i;
+                                break;
+                            }
                         }
                     }
                     if (matched < 0) {
                         for (let i = dates.length - 1; i >= 0; i--) {
-                            if (dates[i].slice(0, 10) <= d10) {
+                            if (hasTime ? (dates[i] <= _clBacktrackDate) : (dates[i].slice(0, 10) <= d10)) {
                                 matched = i;
                                 break;
                             }
@@ -34238,9 +34296,10 @@ window.renderTsChanlunDiagnosis = function(pane, cleanCode, sName, data) {
                     if (_clBacktrackDate) {
                         let curIdx = dates.indexOf(_clBacktrackDate);
                         if (curIdx < 0) {
+                            const hasTime = _clBacktrackDate.length > 10;
                             const d10 = _clBacktrackDate.slice(0, 10);
                             for (let i = dates.length - 1; i >= 0; i--) {
-                                if (dates[i].startsWith(d10) || dates[i] <= _clBacktrackDate) {
+                                if (hasTime ? (dates[i] <= _clBacktrackDate) : (dates[i].startsWith(d10) || dates[i] <= _clBacktrackDate)) {
                                     curIdx = i;
                                     break;
                                 }
@@ -34385,6 +34444,7 @@ window.renderTsChanlunDiagnosis = function(pane, cleanCode, sName, data) {
                 query.set('code', _clCurrentCode);
                 query.set('periods', periods);
                 query.set('count', String(targetCount));
+                query.set('include_merged', _clMergeKlines ? 'true' : 'false');
                 const effectiveCutoff = _clIsBacktracking
                     ? (_clBacktrackDate || document.getElementById('cl-cutoff-date')?.value || '')
                     : '';
@@ -34406,7 +34466,7 @@ window.renderTsChanlunDiagnosis = function(pane, cleanCode, sName, data) {
                 else if (side === 'w4') { _clW4CachedData = data; }
 
                 if (effectiveCutoff) {
-                    _clBacktrackCache.set(getClBacktrackKey(_clCurrentCode, periods, effectiveCutoff, targetCount), data);
+                    setClBacktrackCache(getClBacktrackKey(_clCurrentCode, periods, effectiveCutoff, targetCount), data);
                 }
 
                 const newDates = data?.unified_chart?.dates || [];
